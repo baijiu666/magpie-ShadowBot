@@ -137,8 +137,8 @@ let pluginFactory = null
     if (!pluginHooks.auth) hookProblems.push("缺 auth 钩子")
     if (pluginHooks.auth?.provider !== "shadowbot") hookProblems.push("auth.provider 必须是 shadowbot")
     if (typeof pluginHooks.auth?.loader !== "function") hookProblems.push("缺 auth.loader")
-    if (!Array.isArray(pluginHooks.auth?.methods) || pluginHooks.auth.methods.length !== 3) {
-      hookProblems.push("auth.methods 必须是浏览器登录、从本机导入、粘贴 token 三条")
+    if (!Array.isArray(pluginHooks.auth?.methods) || pluginHooks.auth.methods.length !== 2) {
+      hookProblems.push("auth.methods 必须是浏览器登录、从本机导入两条")
     }
     if (Array.isArray(pluginHooks.auth?.methods) && pluginHooks.auth.methods.some((methodEntry) => methodEntry.type !== "oauth")) {
       hookProblems.push("auth.methods 必须全部是 oauth 类型")
@@ -196,7 +196,7 @@ if (pluginHooks) {
   }
 
   {
-    const [browserMethod, localMethod, pasteMethod] = pluginHooks.auth.methods
+    const [browserMethod, localMethod] = pluginHooks.auth.methods
     const loginProblems = []
     if (browserMethod?.type !== "oauth") loginProblems.push("浏览器登录必须是 oauth 类型")
     if (browserMethod?.label !== "浏览器登录") loginProblems.push("第一条应是浏览器登录")
@@ -204,12 +204,6 @@ if (pluginHooks) {
     if (localMethod?.type !== "oauth") loginProblems.push("从本机导入必须是 oauth 类型")
     if (localMethod?.label !== "从本机导入") loginProblems.push("第二条应是从本机导入")
     if (typeof localMethod?.authorize !== "function") loginProblems.push("从本机导入缺 authorize")
-    if (pasteMethod?.type !== "oauth") loginProblems.push("粘贴 token 方式必须是 oauth")
-    if (!pasteMethod?.label?.includes("token")) loginProblems.push("第三条应是粘贴平台 token")
-    if (!Array.isArray(pasteMethod?.prompts) || pasteMethod.prompts.length === 0) {
-      loginProblems.push("粘贴 token 方式必须有 prompts")
-    }
-    if (typeof pasteMethod?.authorize !== "function") loginProblems.push("粘贴 token 方式缺 authorize")
     if (pluginHooks.auth.methods.some((methodEntry) => methodEntry.type === "api")) {
       loginProblems.push("auth.methods 不能再用 api 类型")
     }
@@ -217,7 +211,7 @@ if (pluginHooks) {
       loginProblems.push("环境变量不能作为登录方式")
     }
     if (loginProblems.length) loginProblems.forEach(checkFailed)
-    else checkPassed("auth.methods 覆盖浏览器登录、从本机导入与粘贴 token，全部是 oauth")
+    else checkPassed("auth.methods 覆盖浏览器登录与从本机导入，全部是 oauth")
   }
 
   if (pluginFactory) {
@@ -258,8 +252,8 @@ if (pluginHooks) {
     }
     const localFailure = (await localFlow?.callback?.()) || { type: "failed", error: "" }
     if (localFailure.type !== "failed") localProblems.push("没有本机登录态时必须返回 failed")
-    if (!String(localFailure.error || "").includes("先启动并登录 ShadowBot")) {
-      localProblems.push("本机导入失败必须提示先启动并登录 ShadowBot")
+    if (!/本机 ShadowBot 登录态已过期|先启动并登录 ShadowBot/u.test(String(localFailure.error || ""))) {
+      localProblems.push("本机导入失败必须提示登录态不可用")
     }
     if (!String(localFailure.error || "").includes("浏览器登录")) {
       localProblems.push("本机导入失败必须提示改用浏览器登录")
@@ -283,11 +277,11 @@ if (pluginHooks) {
     if (localSuccess.accountId !== "baijiu666") localProblems.push("本机导入成功后的账号名必须来自账号资料接口")
     if (localSuccess.metadata?.source !== "desktop") localProblems.push("本机导入应保留凭据来源")
 
-    const importResults = await localProbe.auth.import("check-import-token-a\nBearer check-import-token-b")
-    if (!Array.isArray(importResults) || importResults.length !== 2) {
-      localProblems.push("auth.import 必须把多行 token 解析成多条凭据")
-    } else if (importResults.some((importResult) => importResult.type !== "success" || !importResult.access)) {
-      localProblems.push("auth.import 解析出的每条都应是带 token 的结构化成功")
+    const importResults = await loggedInProbe.auth.import("")
+    if (!Array.isArray(importResults) || importResults.length !== 1) {
+      localProblems.push("auth.import 必须导入本机账号")
+    } else if (importResults[0].type !== "success" || !importResults[0].access) {
+      localProblems.push("auth.import 导入本机账号时应返回带 token 的结构化成功")
     }
     const emptyImportResults = await localProbe.auth.import("")
     if (!Array.isArray(emptyImportResults) || emptyImportResults[0]?.type !== "failed") {
@@ -299,29 +293,6 @@ if (pluginHooks) {
 
     if (localProblems.length) localProblems.forEach(checkFailed)
     else checkPassed("本机导入与多账号 import 返回结构化结果，不伪造成功")
-  }
-
-  if (pluginFactory) {
-    const pasteProbe = await pluginFactory({}, { fetchImpl: createCheckFetch() })
-    const pasteMethod = pasteProbe.auth.methods[2]
-    const pasteProblems = []
-    if (!Array.isArray(pasteMethod.prompts) || pasteMethod.prompts[0]?.key !== "token") {
-      pasteProblems.push("粘贴 token 方式必须用 prompts 收集 token")
-    }
-    const pasteFlow = await pasteMethod.authorize({ token: "check-paste-token" })
-    if (pasteFlow?.opened !== true || typeof pasteFlow?.callback !== "function") {
-      pasteProblems.push("粘贴 token 必须返回 oauth 流程与 callback")
-    }
-    const pasteResult = (await pasteFlow?.callback?.()) || { type: "failed", error: "" }
-    if (pasteResult?.type !== "success" || pasteResult?.access !== "check-paste-token") {
-      pasteProblems.push("粘贴 token 校验通过后必须返回结构化成功")
-    }
-    if (pasteResult?.accountId !== "baijiu666") pasteProblems.push("粘贴 token 成功后账号名必须来自账号资料接口")
-    const emptyFlow = await pasteMethod.authorize({})
-    const emptyResult = await emptyFlow.callback()
-    if (emptyResult?.type !== "failed") pasteProblems.push("没有粘贴 token 时必须返回失败")
-    if (pasteProblems.length) pasteProblems.forEach(checkFailed)
-    else checkPassed("粘贴 token 走 oauth 流程，校验后交回账号名")
   }
 
   if (pluginFactory) {

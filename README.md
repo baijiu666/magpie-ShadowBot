@@ -27,7 +27,7 @@ ShadowBot 云端在服务端保留固定系统提示词。插件无法删除或�
 - `data.remainDays` 是剩余天数。
 - 账号资料接口读不到时，登录仍然成功，账号名回退成 `ShadowBot`。
 
-额度卡片由 `auth.usage` 提供。`plan`、`user`、`until` 来自账号资料接口；「增值服务积分」窗口来自 `POST /api/v1/trade/wallet/page`（请求体 `{"page":1,"size":50}`），优先取 `product === "ai-power"` 的池，找不到时汇总所有 `pointQuotaDOList[].pointQuota`。资料与积分用同一个 token 查询，不重复登录。积分接口失败时只显示账号资料，`windows` 为空。读不到资料时返回错误文本，不让宿主崩溃。
+额度卡片由 `auth.usage` 提供。`plan`、`user`、`until` 来自账号资料接口；`POST /api/v1/trade/wallet/page`（请求体 `{"page":1,"size":50}`）返回的每个积分池各显示一个窗口（`RPA积分`、`增值服务积分`）。四个模型每次对话返回的 `usedChatTimes` / `chatLimitTimes` / `availableChatTimes` 按 token 缓存 12 小时，显示为「AI对话次数」窗口。资料与积分用同一个 token 查询，不重复登录。积分或对话额度不可用时只显示能拿到的窗口。读不到资料时返回错误文本，不让宿主崩溃。
 
 ## 登录
 
@@ -35,7 +35,7 @@ ShadowBot 云端在服务端保留固定系统提示词。插件无法删除或�
 
 ### 浏览器登录
 
-点「浏览器登录」后，插件用本机 Chromium 内核浏览器打开 ShadowBot 控制台登录页 `https://rpa-client.yingdao.com/login`。你在窗口里手动登录，插件轮询页面 `localStorage` 的 `ACCESS_TOKEN`，同时兼容 `accessToken` 与 `token`。读到非空 token 后，插件用 `deepseek-v4.1-flash` 发一次最小对话请求，校验成功才返回成功。
+点「浏览器登录」后，插件用本机 Chromium 内核浏览器打开 ShadowBot 客户端登录页 `https://rpa-client.yingdao.com/login`。你在窗口里手动登录，插件轮询页面 `localStorage` 的 `ACCESS_TOKEN`，同时兼容 `accessToken` 与 `token`。读到非空 token 后，插件用 `deepseek-v4.1-flash` 发一次最小对话请求，校验成功才返回成功。
 
 - 支持的浏览器：Chrome、Edge、Chromium、Brave、Vivaldi、Opera，以及 360 极速/安全、QQ、搜狗、2345、猎豹、UC、夸克等 Windows 常见 Chromium 内核浏览器；macOS 与 Linux 走各自的常见安装路径。
 - 找不到浏览器时，用环境变量 `SHADOWBOT_BROWSER` 指向浏览器可执行文件。
@@ -49,21 +49,17 @@ ShadowBot 云端在服务端保留固定系统提示词。插件无法删除或�
 
 本机装过 ShadowBot 桌面端并登录过，就可以一键导入。这只是可选的 token 来源，聊天不使用桌面端。
 
-1. 先读桌面端账号接口 `Data.loggedIn`；为 `true` 时取 `Data` 里的 `AccessToken` / `accessToken`，账号标签取 `DisplayName` / `displayName` / `Name` / `userName`。
+1. 先读桌面端账号接口 `/api/v1/account/current`，确认 `Data.loggedIn === true`；该接口只返回账号信息，不返回 token。账号标签取 `DisplayName` / `displayName` / `Name` / `userName`。
 2. 桌面端没开或没有 token 时，读 CEF 缓存 `%LOCALAPPDATA%\ShadowBot\cef_main\cache\Local Storage\leveldb` 里的 `ACCESS_TOKEN` / `accessToken` / `token`。
 3. 再读桌面端日志 `%LOCALAPPDATA%\ShadowBot\log\*.log` 里的 `current token:[...]`。
 
-多个来源出现不同的 token 时全部导入，按 token 去重；每个 token 都查一次账号资料，账号名取 `data.name`，查不到时用本机标签。桌面端没开、也没有任何本机 token 时，提示「先启动并登录 ShadowBot 桌面端」或改用浏览器登录。
+多个来源出现不同的 token 时全部尝试；每个 token 都查一次账号资料，只有能取到账号名的 token 才导入。桌面端没开、没有任何有效 token 时，提示本机登录态已过期，并建议改用浏览器登录。
 
 本机导入只读文件与本地账号接口，不修改 ShadowBot 的安装、数据或网络设置。
 
-### 粘贴平台 token
-
-在登录方式里选「粘贴平台 token」，粘贴 ShadowBot 平台 token。支持纯 token、带 `Bearer ` 前缀、`token=xxx` 等写法。插件先用 `deepseek-v4.1-flash` 校验一次，再查账号资料，成功后账号名显示 `data.name`。
-
 ## 多账号
 
-`auth.import` 支持一次导入多个账号：多行粘贴的 token（每行一个，兼容 `Bearer ` 前缀与 `token=` 等写法）与本机找到的所有 token 合并返回，按 token 去重，每条都尝试用账号资料接口取账号名，取不到时用本机标签或序号。
+`auth.import` 导入本机找到的所有有效 token，按 token 去重，每条都查账号资料接口取账号名；查不到账号资料的 token 会被过滤。
 
 没有可用凭据时，对话请求返回 `401 sign_in_required`，不发网络请求。`SHADOWBOT_ACCESS_TOKEN` 仍可作为 loader 的兜底凭据，但不再是界面上的登录方式。
 

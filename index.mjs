@@ -5,7 +5,7 @@ import {
   SHADOWBOT_CONSOLE_LOGIN_URL,
   browserLogin,
 } from "./src/browser-login.mjs"
-import { normalizeShadowBotToken, resolveShadowBotToken, tokensFromText } from "./src/credential.mjs"
+import { resolveShadowBotToken } from "./src/credential.mjs"
 import { CODES, jsonError, notImplemented, signInRequired } from "./src/errors.mjs"
 import { LOCAL_IMPORT_HINT, importLocalCredentials } from "./src/local-import.mjs"
 import { MODEL_DEFS, PROVIDER, PROVIDER_NAME, PROVIDER_SDK, modelsForConfig, modelsForProvider } from "./src/models.mjs"
@@ -21,12 +21,6 @@ const ICON =
 const DEFAULT_MODEL_ID = "deepseek-v4.1-flash"
 const MAX_CONCURRENCY = 1
 const BROWSER_VERIFICATION_INPUT = "只回复OK"
-const PASTE_TOKEN_PROMPT = {
-  type: "password",
-  key: "token",
-  message: "ShadowBot 平台 token",
-  placeholder: "Authorization 里 Bearer 之后的部分",
-}
 
 function requestPathname(requestInput) {
   const requestUrl =
@@ -251,23 +245,25 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
           return { type: "failed", error: String(error?.message || error) }
         }
         const credentials = Array.isArray(imported?.credentials) ? imported.credentials : []
-        const [currentCredential] = credentials
-        if (!currentCredential) return { type: "failed", error: imported?.error || LOCAL_IMPORT_HINT }
-
-        const accounts = []
-        let currentProfile = null
+        const validCredentials = []
         for (const credential of credentials) {
           const profile = await accountProfileOf(credential.token, callbackSignal)
-          if (!currentProfile) currentProfile = profile
-          accounts.push({ key: credential.token, accountId: profile.accountId || credential.label })
+          if (profile.accountId) validCredentials.push({ credential, profile })
         }
-
+        if (!validCredentials.length) {
+          return { type: "failed", error: "本机 ShadowBot 登录态已过期，请改用「浏览器登录」" }
+        }
+        const [current] = validCredentials
+        const accounts = validCredentials.map(({ credential, profile }) => ({
+          key: credential.token,
+          accountId: profile.accountId || credential.label,
+        }))
         return {
           ...loginSuccess({
-            token: currentCredential.token,
-            profile: currentProfile,
-            fallbackAccountId: currentCredential.label,
-            metadata: { source: currentCredential.source },
+            token: current.credential.token,
+            profile: current.profile,
+            fallbackAccountId: current.credential.label,
+            metadata: { source: current.credential.source },
           }),
           accounts,
         }
@@ -275,43 +271,9 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
     }
   }
 
-  function pasteTokenMethod() {
-    return {
-      type: "oauth",
-      label: "粘贴平台 token",
-      prompts: [PASTE_TOKEN_PROMPT],
-      async authorize(inputs) {
-        const token = normalizeShadowBotToken(inputs?.token)
-        return {
-          url: "",
-          method: "auto",
-          opened: true,
-          instructions: "正在校验粘贴的 ShadowBot 平台 token…",
-          async callback(_value, callbackOptions = {}) {
-            const callbackSignal = callbackOptions?.signal
-            if (!token) return { type: "failed", error: "需要先粘贴 ShadowBot 平台 token" }
-            const verification = await verifyCloudToken(token, callbackSignal)
-            if (!verification.ok) return { type: "failed", error: verification.message }
-            const profile = await accountProfileOf(token, callbackSignal)
-            return loginSuccess({ token, profile, fallbackAccountId: "ShadowBot", metadata: { source: "paste" } })
-          },
-        }
-      },
-    }
-  }
-
-  async function importAccounts(texts, { signal } = {}) {
+  async function importAccounts(_texts, { signal } = {}) {
     const results = []
     const importedTokens = new Set()
-    const pastedTokens = tokensFromText(texts)
-    for (const [tokenIndex, token] of pastedTokens.entries()) {
-      importedTokens.add(token)
-      const profile = await accountProfileOf(token, signal)
-      results.push(
-        loginSuccess({ token, profile, fallbackAccountId: `粘贴 token ${tokenIndex + 1}`, metadata: { source: "paste" } }),
-      )
-    }
-
     let localResult = null
     if (!signal?.aborted) {
       try {
@@ -322,8 +284,9 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
     }
     for (const credential of Array.isArray(localResult?.credentials) ? localResult.credentials : []) {
       if (importedTokens.has(credential.token)) continue
-      importedTokens.add(credential.token)
       const profile = await accountProfileOf(credential.token, signal)
+      if (!profile.accountId) continue
+      importedTokens.add(credential.token)
       results.push(
         loginSuccess({
           token: credential.token,
@@ -366,7 +329,6 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
           label: "从本机导入",
           authorize: authorizeLocalImport,
         },
-        pasteTokenMethod(),
       ],
 
       import: importAccounts,

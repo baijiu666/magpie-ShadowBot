@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.3
+
+- 删除「粘贴平台 token」登录方式，只保留浏览器登录与从本机导入。
+- 从本机导入会逐个校验 token，过滤过期凭据，只导入能取到账号资料的账号。
+- `auth.usage` 增加「AI对话次数」窗口，显示已用/总量/剩余次数。
+
 ## 0.4.2
 
 - 浏览器登录改用个人用户可用的 `https://rpa-client.yingdao.com/login`，并读取 `token` / `accessToken` / `ACCESS_TOKEN`。

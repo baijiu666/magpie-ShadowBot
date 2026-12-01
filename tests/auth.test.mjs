@@ -25,6 +25,8 @@ const ACCOUNT_NAMES = new Map([
   ["fake-quota-token", "baijiu666"],
   ["fake-usage-token-wallets", "baijiu666"],
   ["fake-usage-token-failure", "baijiu666"],
+  ["fake-local-token-3", "baijiu666"],
+  ["fake-cached-token", "baijiu666"],
 ])
 
 function jsonResponse(payload, status = 200) {
@@ -174,22 +176,19 @@ test("config 注册云端 provider 与静态模型表；已有配置不覆盖", 
   assert.deepEqual(Object.keys(customConfig.provider.shadowbot.models), ["custom"])
 })
 
-test("auth 提供浏览器登录、从本机导入、粘贴 token 三个 oauth 入口", () => {
+test("auth 提供浏览器登录与从本机导入两个 oauth 入口", () => {
   assert.equal(hooks.auth.provider, "shadowbot")
   assert.match(hooks.auth.icon, /^data:image\/png;base64,/u)
   assert.equal(hooks.auth.maxConcurrency, 1)
   assert.deepEqual(
     hooks.auth.methods.map((methodEntry) => methodEntry.type),
-    ["oauth", "oauth", "oauth"],
+    ["oauth", "oauth"],
   )
-  assert.equal(hooks.auth.methods.length, 3)
+  assert.equal(hooks.auth.methods.length, 2)
   assert.equal(hooks.auth.methods[0].label, "浏览器登录")
   assert.equal(typeof hooks.auth.methods[0].authorize, "function")
   assert.equal(hooks.auth.methods[1].label, "从本机导入")
   assert.equal(typeof hooks.auth.methods[1].authorize, "function")
-  assert.equal(hooks.auth.methods[2].label, "粘贴平台 token")
-  assert.equal(typeof hooks.auth.methods[2].authorize, "function")
-  assert.deepEqual(hooks.auth.methods[2].prompts.map((promptEntry) => promptEntry.key), ["token"])
   assert.equal(typeof hooks.auth.import, "function")
   assert.equal(typeof hooks.auth.usage, "function")
 })
@@ -305,7 +304,7 @@ test("从本机导入：桌面端已登录时返回账号名、套餐与全部�
   assert.equal(importResult.metadata.plan, "创业版")
   assert.deepEqual(importResult.accounts, [
     { key: "fake-desktop-token", accountId: "baijiu666" },
-    { key: "fake-cached-token", accountId: "本机缓存" },
+    { key: "fake-cached-token", accountId: "baijiu666" },
   ])
 })
 
@@ -323,7 +322,7 @@ test("从本机导入：桌面端未打开时明确提示改用浏览器登录",
   const importFlow = await localHooks.auth.methods[1].authorize()
   const importResult = await importFlow.callback()
   assert.equal(importResult.type, "failed")
-  assert.match(importResult.error, /先启动并登录 ShadowBot/u)
+  assert.match(importResult.error, /本机 ShadowBot 登录态已过期/u)
   assert.match(importResult.error, /浏览器登录/u)
   assert.equal(importResult.key, undefined)
 })
@@ -340,60 +339,26 @@ test("从本机导入：实现抛异常时也返回结构化失败", async () =>
   assert.match(importResult.error, /读取本机登录态失败/u)
 })
 
-test("粘贴平台 token 走 oauth 流程，校验后返回账号名", async () => {
-  const cloudFetch = createCloudFetch()
-  const pasteHooks = await ShadowBotPlugin({}, { fetchImpl: cloudFetch.fetchImpl })
-  const pasteFlow = await pasteHooks.auth.methods[2].authorize({ token: "  Bearer fake-verify-token  " })
-  assert.equal(pasteFlow.opened, true)
-  assert.equal(typeof pasteFlow.callback, "function")
-  const pasteResult = await pasteFlow.callback()
-  assert.equal(pasteResult.type, "success")
-  assert.equal(pasteResult.key, "fake-verify-token")
-  assert.equal(pasteResult.access, "fake-verify-token")
-  assert.equal(pasteResult.expires, 0)
-  assert.equal(pasteResult.accountId, "baijiu666")
-  assert.equal(pasteResult.metadata.source, "paste")
-  assert.equal(cloudFetch.calls[0].requestUrl, `${SHADOWBOT_BASE_URL}${SHADOWBOT_CHAT_COMPLETIONS_PATH}`)
-})
-
-test("粘贴的 token 校验失败或为空时不返回成功", async () => {
-  const failingFetch = async (requestUrl) => {
-    if (String(requestUrl).endsWith(SHADOWBOT_ACCOUNT_INFO_PATH)) return accountInfoResponse("fake-browser-token")
-    return jsonResponse({ error: { message: "token 无效" } }, 401)
-  }
-  const pasteHooks = await ShadowBotPlugin({}, { fetchImpl: failingFetch })
-  const invalidFlow = await pasteHooks.auth.methods[2].authorize({ token: "fake-invalid-token" })
-  const invalidResult = await invalidFlow.callback()
-  assert.equal(invalidResult.type, "failed")
-  assert.equal(invalidResult.key, undefined)
-
-  const emptyFlow = await pasteHooks.auth.methods[2].authorize({})
-  const emptyResult = await emptyFlow.callback()
-  assert.equal(emptyResult.type, "failed")
-  assert.equal(emptyResult.key, undefined)
-})
-
-test("auth.import 解析多行粘贴的 token 并合并本机账号，按 token 去重", async () => {
+test("auth.import 合并本机账号，按 token 去重，过滤无效 token", async () => {
   const localHooks = await ShadowBotPlugin({}, {
     fetchImpl: createCloudFetch().fetchImpl,
     localImportImpl: async () => ({
       ok: true,
       credentials: [
-        { token: "fake-paste-token-1", label: "本机账号", source: "desktop" },
+        { token: "fake-imported-token", label: "本机账号", source: "desktop" },
         { token: "fake-local-token-3", label: "本机缓存", source: "leveldb" },
+        { token: "fake-invalid-local", label: "过期缓存", source: "leveldb" },
       ],
     }),
   })
-  const importResults = await localHooks.auth.import("fake-paste-token-1\nBearer fake-paste-token-2\nfake-paste-token-1")
-  assert.deepEqual(importResults.map((importResult) => importResult.type), ["success", "success", "success"])
+  const importResults = await localHooks.auth.import("")
+  assert.deepEqual(importResults.map((importResult) => importResult.type), ["success", "success"])
   assert.deepEqual(importResults.map((importResult) => importResult.key), [
-    "fake-paste-token-1",
-    "fake-paste-token-2",
+    "fake-imported-token",
     "fake-local-token-3",
   ])
-  assert.equal(importResults[0].accountId, "粘贴 token 1")
+  assert.equal(importResults[0].accountId, "baijiu666")
   assert.equal(importResults[1].accountId, "baijiu666")
-  assert.equal(importResults[2].accountId, "本机缓存")
   assert.equal(importResults[1].metadata.plan, "创业版")
 })
 
