@@ -53,6 +53,18 @@ export const MODEL_DEFS = Object.freeze([
     video: false,
     pdf: true,
   },
+  {
+    id: "deepseek-v4.1-flash-1017",
+    name: "DeepSeek V4.1 Flash 1017（经典）",
+    context: 1_000_000,
+    output: 384_000,
+    reasoning: ["low", "high", "max"],
+    temperature: true,
+    toolcall: false,
+    image: false,
+    video: false,
+    pdf: false,
+  },
 ])
 
 function variantsOf(reasoningLevels) {

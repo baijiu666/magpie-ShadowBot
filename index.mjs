@@ -180,7 +180,6 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
   function loginSuccess({ token, profile, fallbackAccountId, metadata }) {
     return {
       type: "success",
-      key: token,
       access: token,
       expires: 0,
       accountId: profile.accountId || fallbackAccountId,

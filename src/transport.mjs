@@ -4,6 +4,8 @@ import { CODES } from "./errors.mjs"
 export const SHADOWBOT_BASE_URL = "https://api.winrobot360.com"
 export const SHADOWBOT_CHAT_COMPLETIONS_PATH = "/api/rpa-ai/v1/chat/completions"
 export const SHADOWBOT_CHAT_RESPONSES_PATH = "/api/rpa-ai/v1/chat/responses"
+export const SHADOWBOT_NATIVE_CHAT_PATH = "/api/v1/ai/chat"
+export const SHADOWBOT_NATIVE_MODEL_ID = "deepseek-v4.1-flash-1017"
 export const SHADOWBOT_ROLE_CODE = "copilot"
 
 export class ShadowBotCloudError extends Error {
@@ -17,6 +19,7 @@ export class ShadowBotCloudError extends Error {
 }
 
 export function chatPathForModel(modelId) {
+  if (modelId === SHADOWBOT_NATIVE_MODEL_ID) return SHADOWBOT_NATIVE_CHAT_PATH
   return String(modelId || "").startsWith("gpt-") ? SHADOWBOT_CHAT_RESPONSES_PATH : SHADOWBOT_CHAT_COMPLETIONS_PATH
 }
 
@@ -153,6 +156,21 @@ function messagesOf(messages, input) {
   return null
 }
 
+function nativeUserTextOf(messages) {
+  return messages
+    .map((messageRecord) => {
+      const role = String(messageRecord?.role || "")
+      const text = textOfContent(messageRecord?.content)
+      if (!text) return ""
+      if (role === "system") return `[系统]\n${text}`
+      if (role === "assistant") return `助手：${text}`
+      if (role === "tool" || role === "function") return `【工具结果】\n${text}`
+      return `用户：${text}`
+    })
+    .filter(Boolean)
+    .join("\n\n")
+}
+
 export function createTransport({ baseURL = SHADOWBOT_BASE_URL, fetchImpl = fetch, token = "", defaultHeaders = {}, signal } = {}) {
   if (!baseURL) throw new Error("createTransport 需要 baseURL")
   if (typeof fetchImpl !== "function") throw new Error("createTransport 需要 fetchImpl")
@@ -218,16 +236,14 @@ export function createTransport({ baseURL = SHADOWBOT_BASE_URL, fetchImpl = fetc
       })
     }
 
+    const nativeChat = modelId === SHADOWBOT_NATIVE_MODEL_ID
     const responseRecord = await request(chatPathForModel(modelId), {
       method: "POST",
       token: chatToken,
       signal: chatSignal,
-      body: {
-        roleCode,
-        model: modelId,
-        stream: false,
-        messages: messageList,
-      },
+      body: nativeChat
+        ? { user: nativeUserTextOf(messageList), recordList: [], roleCode }
+        : { roleCode, model: modelId, stream: false, messages: messageList },
     })
 
     if (!responseRecord.ok) {

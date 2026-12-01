@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+
+- 新增第五个模型 `deepseek-v4.1-flash-1017`，走 `/api/v1/ai/chat`，使用 `user` / `recordList` 请求体。
+- OAuth 登录结果只返回 `access`，不再返回 `key`，避免宿主把账号显示成 API key。
+
 ## 0.4.3
 
 - 删除「粘贴平台 token」登录方式，只保留浏览器登录与从本机导入。

@@ -46,7 +46,7 @@ const { LOCAL_IMPORT_HINT } = await import(pathToFileURL(repositoryPath("src/loc
 const { SHADOWBOT_ACCOUNT_INFO_PATH, SHADOWBOT_WALLET_PAGE_PATH } = await import(
   pathToFileURL(repositoryPath("src/account-info.mjs")).href
 )
-const { SHADOWBOT_BASE_URL, SHADOWBOT_CHAT_COMPLETIONS_PATH, SHADOWBOT_CHAT_RESPONSES_PATH, SHADOWBOT_ROLE_CODE, chatPathForModel } = await import(
+const { SHADOWBOT_BASE_URL, SHADOWBOT_CHAT_COMPLETIONS_PATH, SHADOWBOT_CHAT_RESPONSES_PATH, SHADOWBOT_NATIVE_CHAT_PATH, SHADOWBOT_ROLE_CODE, chatPathForModel } = await import(
   pathToFileURL(repositoryPath("src/transport.mjs")).href
 )
 
@@ -171,7 +171,7 @@ if (pluginHooks) {
     if (providerDeclaration.npm !== "@ai-sdk/openai-compatible") declarationProblems.push("provider npm 必须是 @ai-sdk/openai-compatible")
     if (providerDeclaration.api !== SHADOWBOT_BASE_URL) declarationProblems.push("provider.api 必须指向 ShadowBot 云端基址")
     const modelIds = Object.keys(providerDeclaration.models || {})
-    if (modelIds.length !== 4) declarationProblems.push(`静态模型表应有 4 个模型，实际 ${modelIds.length} 个`)
+    if (modelIds.length !== 5) declarationProblems.push(`静态模型表应有 5 个模型，实际 ${modelIds.length} 个`)
     for (const [modelId, modelRecord] of Object.entries(providerDeclaration.models || {})) {
       const modelDef = MODEL_DEFS.find((candidateModel) => candidateModel.id === modelId)
       if (modelRecord.id !== modelId) declarationProblems.push(`模型 ${modelId} 的 id 不一致`)
@@ -192,7 +192,7 @@ if (pluginHooks) {
       }
     }
     if (declarationProblems.length) declarationProblems.forEach(checkFailed)
-    else checkPassed("config 注册云端 provider 与 4 个模型")
+    else checkPassed("config 注册云端 provider 与 5 个模型")
   }
 
   {
@@ -232,7 +232,7 @@ if (pluginHooks) {
       oauthProblems.push("浏览器登录 callback 必须把成功结果交回宿主")
     }
     if (oauthCallbackResult?.accountId !== "baijiu666") oauthProblems.push("浏览器登录成功后账号名必须是 baijiu666")
-    if (oauthCallbackResult?.expires !== 0 || oauthCallbackResult?.key !== "check-browser-token") {
+    if (oauthCallbackResult?.expires !== 0 || oauthCallbackResult?.access !== "check-browser-token") {
       oauthProblems.push("浏览器登录成功结果必须带 key 与 expires: 0")
     }
     if (oauthCallbackResult?.metadata?.plan !== "创业版") oauthProblems.push("浏览器登录成功结果必须带套餐名")
@@ -380,6 +380,7 @@ if (pluginHooks) {
       ["glm-5.3-flash", SHADOWBOT_CHAT_COMPLETIONS_PATH],
       ["gpt-6-luna", SHADOWBOT_CHAT_RESPONSES_PATH],
       ["gpt-6.1-sol", SHADOWBOT_CHAT_RESPONSES_PATH],
+      ["deepseek-v4.1-flash-1017", SHADOWBOT_NATIVE_CHAT_PATH],
     ]
     for (const [modelId, expectedPath] of modelPathExpectations) {
       if (chatPathForModel(modelId) !== expectedPath) transportProblems.push(`模型 ${modelId} 的云端路径不正确`)
@@ -391,13 +392,14 @@ if (pluginHooks) {
     }
 
     if (transportProblems.length) transportProblems.forEach(checkFailed)
-    else checkPassed("transport 指向 ShadowBot 云端 completions 与 responses 接口，四个模型路径正确")
+    else checkPassed("transport 指向 ShadowBot 云端 completions、responses 与 native 接口，五个模型路径正确")
   }
 
   if (pluginFactory) {
     const probeExpectations = [
       ["deepseek-v4.1-flash", SHADOWBOT_CHAT_COMPLETIONS_PATH],
       ["gpt-6-luna", SHADOWBOT_CHAT_RESPONSES_PATH],
+      ["deepseek-v4.1-flash-1017", SHADOWBOT_NATIVE_CHAT_PATH],
     ]
     const probeProblems = []
     for (const [modelId, expectedPath] of probeExpectations) {
@@ -426,14 +428,23 @@ if (pluginHooks) {
         probeProblems.push(`模型 ${modelId} 没有访问 ${expectedPath}`)
       }
       const probeBody = JSON.parse(probeRequests[0].requestInit.body)
-      if (JSON.stringify(Object.keys(probeBody).sort()) !== JSON.stringify(["messages", "model", "roleCode", "stream"])) {
+      const expectedBodyKeys =
+        modelId === "deepseek-v4.1-flash-1017" ? ["recordList", "roleCode", "user"] : ["messages", "model", "roleCode", "stream"]
+      if (JSON.stringify(Object.keys(probeBody).sort()) !== JSON.stringify(expectedBodyKeys)) {
         probeProblems.push(`模型 ${modelId} 的请求体字段不正确`)
       }
-      if (probeBody.roleCode !== "copilot" || probeBody.stream !== false || probeBody.model !== modelId) {
-        probeProblems.push(`模型 ${modelId} 的 roleCode、stream 或 model 不正确`)
-      }
-      if (!Array.isArray(probeBody.messages) || probeBody.messages.length !== 1) {
-        probeProblems.push(`模型 ${modelId} 没有原样发送 OpenAI messages`)
+      if (modelId === "deepseek-v4.1-flash-1017") {
+        if (probeBody.roleCode !== "copilot" || !Array.isArray(probeBody.recordList)) {
+          probeProblems.push(`模型 ${modelId} 的 roleCode 或 recordList 不正确`)
+        }
+        if (!String(probeBody.user || "").includes("检查")) probeProblems.push(`模型 ${modelId} 没有把用户文本放进 user`)
+      } else {
+        if (probeBody.roleCode !== "copilot" || probeBody.stream !== false || probeBody.model !== modelId) {
+          probeProblems.push(`模型 ${modelId} 的 roleCode、stream 或 model 不正确`)
+        }
+        if (!Array.isArray(probeBody.messages) || probeBody.messages.length !== 1) {
+          probeProblems.push(`模型 ${modelId} 没有原样发送 OpenAI messages`)
+        }
       }
     }
     if (probeProblems.length) probeProblems.forEach(checkFailed)

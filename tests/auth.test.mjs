@@ -165,7 +165,7 @@ test("config 注册云端 provider 与静态模型表；已有配置不覆盖", 
   assert.equal(providerDeclaration.name, "影刀 ShadowBot")
   assert.equal(providerDeclaration.npm, "@ai-sdk/openai-compatible")
   assert.equal(providerDeclaration.api, SHADOWBOT_BASE_URL)
-  assert.equal(Object.keys(providerDeclaration.models).length, 4)
+  assert.equal(Object.keys(providerDeclaration.models).length, 5)
   for (const modelRecord of Object.values(providerDeclaration.models)) {
     assert.equal(modelRecord.api.url, SHADOWBOT_BASE_URL)
   }
@@ -221,7 +221,7 @@ test("浏览器登录返回 oauth 描述，回调把带账号名的结果交给�
 
   const loginResult = await loginDescriptor.callback()
   assert.equal(loginResult.type, "success")
-  assert.equal(loginResult.key, "fake-browser-token")
+  assert.equal(loginResult.access, "fake-browser-token")
   assert.equal(loginResult.access, "fake-browser-token")
   assert.equal(loginResult.expires, 0)
   assert.equal(loginResult.accountId, "baijiu666")
@@ -296,7 +296,7 @@ test("从本机导入：桌面端已登录时返回账号名、套餐与全部�
   assert.equal(typeof importFlow.callback, "function")
   const importResult = await importFlow.callback()
   assert.equal(importResult.type, "success")
-  assert.equal(importResult.key, "fake-desktop-token")
+  assert.equal(importResult.access, "fake-desktop-token")
   assert.equal(importResult.access, "fake-desktop-token")
   assert.equal(importResult.expires, 0)
   assert.equal(importResult.accountId, "baijiu666")
@@ -324,7 +324,7 @@ test("从本机导入：桌面端未打开时明确提示改用浏览器登录",
   assert.equal(importResult.type, "failed")
   assert.match(importResult.error, /本机 ShadowBot 登录态已过期/u)
   assert.match(importResult.error, /浏览器登录/u)
-  assert.equal(importResult.key, undefined)
+  assert.equal(importResult.access, undefined)
 })
 
 test("从本机导入：实现抛异常时也返回结构化失败", async () => {
@@ -353,7 +353,7 @@ test("auth.import 合并本机账号，按 token 去重，过滤无效 token", a
   })
   const importResults = await localHooks.auth.import("")
   assert.deepEqual(importResults.map((importResult) => importResult.type), ["success", "success"])
-  assert.deepEqual(importResults.map((importResult) => importResult.key), [
+  assert.deepEqual(importResults.map((importResult) => importResult.access), [
     "fake-imported-token",
     "fake-local-token-3",
   ])
@@ -484,7 +484,7 @@ test("loader 的 /models 不需要 token，直接返回静态目录", async () =
   assert.equal(response.status, 200)
   const responseBody = await response.json()
   assert.equal(responseBody.object, "list")
-  assert.equal(responseBody.data.length, 4)
+  assert.equal(responseBody.data.length, 5)
   assert.ok(responseBody.data.some((modelRecord) => modelRecord.id === "gpt-6.1-sol"))
 })
 
@@ -701,7 +701,7 @@ test("从本机导入的 token 与浏览器登录的 token 都能直接用于云
   assert.equal(importResult.type, "success")
   assert.equal(importResult.accountId, "baijiu666")
 
-  const loader = await localHooks.auth.loader(async () => ({ key: importResult.key }))
+  const loader = await localHooks.auth.loader(async () => ({ access: importResult.access }))
   const response = await loader.fetch("https://placeholder.invalid/v1/chat/completions", {
     method: "POST",
     body: JSON.stringify({ model: "deepseek-v4.1-flash", messages: [{ role: "user", content: "你好" }] }),
@@ -713,5 +713,5 @@ test("从本机导入的 token 与浏览器登录的 token 都能直接用于云
 
 test("provider.models 返回静态目录", async () => {
   const models = await hooks.provider.models(undefined, {})
-  assert.deepEqual(Object.keys(models), ["deepseek-v4.1-flash", "glm-5.3-flash", "gpt-6-luna", "gpt-6.1-sol"])
+  assert.deepEqual(Object.keys(models), ["deepseek-v4.1-flash", "glm-5.3-flash", "gpt-6-luna", "gpt-6.1-sol", "deepseek-v4.1-flash-1017"])
 })

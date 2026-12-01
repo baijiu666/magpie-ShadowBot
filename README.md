@@ -1,6 +1,6 @@
 # 影刀 ShadowBot
 
-把影刀 ShadowBot 云端内置的四个模型接进 magpie。聊天直连 `https://api.winrobot360.com`，不需要 ShadowBot 桌面端，不需要 OpenCode，不访问本机 42500。
+把影刀 ShadowBot 云端内置的五个模型接进 magpie。聊天直连 `https://api.winrobot360.com`，不需要 ShadowBot 桌面端，不需要 OpenCode，不访问本机 42500。
 
 ## 工作方式
 
@@ -27,7 +27,7 @@ ShadowBot 云端在服务端保留固定系统提示词。插件无法删除或�
 - `data.remainDays` 是剩余天数。
 - 账号资料接口读不到时，登录仍然成功，账号名回退成 `ShadowBot`。
 
-额度卡片由 `auth.usage` 提供。`plan`、`user`、`until` 来自账号资料接口；`POST /api/v1/trade/wallet/page`（请求体 `{"page":1,"size":50}`）返回的每个积分池各显示一个窗口（`RPA积分`、`增值服务积分`）。四个模型每次对话返回的 `usedChatTimes` / `chatLimitTimes` / `availableChatTimes` 按 token 缓存 12 小时，显示为「AI对话次数」窗口。资料与积分用同一个 token 查询，不重复登录。积分或对话额度不可用时只显示能拿到的窗口。读不到资料时返回错误文本，不让宿主崩溃。
+额度卡片由 `auth.usage` 提供。`plan`、`user`、`until` 来自账号资料接口；`POST /api/v1/trade/wallet/page`（请求体 `{"page":1,"size":50}`）返回的每个积分池各显示一个窗口（`RPA积分`、`增值服务积分`）。五个模型每次对话返回的 `usedChatTimes` / `chatLimitTimes` / `availableChatTimes` 按 token 缓存 12 小时，显示为「AI对话次数」窗口。资料与积分用同一个 token 查询，不重复登录。积分或对话额度不可用时只显示能拿到的窗口。读不到资料时返回错误文本，不让宿主崩溃。
 
 ## 登录
 
@@ -77,6 +77,7 @@ ShadowBot 云端在服务端保留固定系统提示词。插件无法删除或�
 | `glm-5.3-flash` | GLM 5.3 Flash | `/api/rpa-ai/v1/chat/completions` |
 | `gpt-6-luna` | GPT6 Luna | `/api/rpa-ai/v1/chat/responses` |
 | `gpt-6.1-sol` | GPT6.1 Sol | `/api/rpa-ai/v1/chat/responses` |
+| `deepseek-v4.1-flash-1017` | DeepSeek V4.1 Flash 1017（经典） | `/api/v1/ai/chat` |
 
 模型 id 用 OpenCode 的写法，由云端映射到内部模型代码。模型规格与能力位来自模型目录。
 
