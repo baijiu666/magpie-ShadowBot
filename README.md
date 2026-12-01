@@ -1,1 +1,119 @@
-# ShadowBot
+# magpie-ShadowBot
+
+把 ShadowBot（影刀 RPA）云端内置的四个模型接进 magpie。聊天直连 `https://api.winrobot360.com`，不需要 ShadowBot 桌面端，不需要 OpenCode，不访问本机 42500。
+
+## 工作方式
+
+- 基址 `https://api.winrobot360.com`。
+- 模型按 id 选路径：`gpt-` 前缀走 `POST /api/rpa-ai/v1/chat/responses`，其余走 `POST /api/rpa-ai/v1/chat/completions`。
+- 请求头带 `Authorization: Bearer <token>`、`Content-Type: application/json`、`Accept: application/json`。
+- 请求体：`{"roleCode": "copilot", "model": "<模型 id>", "stream": false, "messages": [...]}`。`messages` 沿用 OpenAI 消息数组。
+- 不发送 `chatId`、`sessionId`、`appId`。云端允许省略这些字段。
+- `gpt-` 模型的响应从 `output` 数组里取 `type: "message"` 或 `role: "assistant"` 的项，再取 `content` 里 `type: "output_text"` 的 `text`。
+- 其余模型的响应取 `choices[0].message.content` 与 `message.reasoning_content`。
+- 用量优先取标准 `usage`。`responses` 的 `usage` 是 `input_tokens` / `output_tokens` / `total_tokens`。`completions` 没有标准 `usage` 时返回 0。
+- HTTP 200 但响应体 `success` 为 `false` 或 `code` 不是 200 时，按云端错误处理，并保留上游 `msg`。
+- 云端 401 与 403 映射成 `sign_in_required`。
+- 客户端请求 `stream: true` 时，插件先取一次云端非流式结果，再合成 SSE；真实 `model` 与 `usage` 保留在返回里。
+
+ShadowBot 云端在服务端保留固定系统提示词。插件无法删除或修改这段提示词。
+
+## 登录
+
+插件提供四条入口。前三条是主要入口，环境变量入口是可选的兜底。
+
+### 浏览器登录
+
+点「浏览器登录」后，插件用本机 Chromium 内核浏览器打开 ShadowBot 控制台登录页 `https://console.yingdao.com/user/login`。你在窗口里手动登录，插件轮询页面 `localStorage` 的 `ACCESS_TOKEN`，同时兼容 `accessToken`。读到非空 token 后，插件用 `deepseek-v4.1-flash` 发一次最小对话请求，校验成功才返回成功。
+
+- 支持的浏览器：Chrome、Edge、Chromium、Brave、Vivaldi、Opera，以及 360 极速/安全、QQ、搜狗、2345、猎豹、UC、夸克等 Windows 常见 Chromium 内核浏览器；macOS 与 Linux 走各自的常见安装路径。
+- 找不到浏览器时，用环境变量 `SHADOWBOT_BROWSER` 指向浏览器可执行文件。
+- 启动参数带 `--disable-blink-features=AutomationControlled`，避免 `navigator.webdriver` 暴露自动化特征；不带 `--enable-automation`。
+- 每次登录都在系统临时目录里新建一个 profile，不复用你日常浏览器的登录态；登录结束、取消或启动失败时关闭浏览器进程并删除这个临时 profile。
+- 每次都是新 profile，控制台可能要求手动过一次滑块；按页面提示完成即可。
+- 登录窗口关闭、超时（默认 5 分钟）或 token 校验失败时返回明确错误，不伪造成功。
+- 登录过程要求能访问 ShadowBot 云端；连不上云端时校验失败并说明原因。
+
+### 从本机导入
+
+本机装过 ShadowBot 桌面端并登录过，就可以一键导入。这只是可选的 token 来源，聊天不使用桌面端。
+
+1. 先读桌面端账号接口 `Data.loggedIn`；为 `true` 时取 `Data` 里的 `AccessToken` / `accessToken`，账号标签取 `DisplayName` / `displayName` / `Name` / `userName`。
+2. 桌面端没开或没有 token 时，读 CEF 缓存 `%LOCALAPPDATA%\ShadowBot\cef_main\cache\Local Storage\leveldb` 里的 `ACCESS_TOKEN` / `accessToken`。
+3. 再读桌面端日志 `%LOCALAPPDATA%\ShadowBot\log\*.log` 里的 `current token:[...]`。
+
+多个来源出现不同的 token 时全部导入，按 token 去重。桌面端没开、也没有任何本机 token 时，提示「先启动并登录 ShadowBot 桌面端」或改用浏览器登录。
+
+本机导入只读文件与本地账号接口，不修改 ShadowBot 的安装、数据或网络设置。
+
+### 粘贴平台 token
+
+在插件里粘贴 ShadowBot 平台 token。支持纯 token、带 `Bearer ` 前缀、`token=xxx` 等写法；magpie 原样保存，请求时作为 Bearer token。
+
+### 环境变量
+
+设置 `SHADOWBOT_ACCESS_TOKEN` 后点「读取环境变量」。没设置时明确返回失败。
+
+### 多账号
+
+`auth.import` 支持一次导入多个账号：多行粘贴的 token（每行一个，兼容 `Bearer ` 前缀与 `token=` 等写法）与本机找到的所有 token 合并返回，按 token 去重，每条带账号标签或序号。
+
+没有可用凭据时，对话请求返回 `401 sign_in_required`，不发网络请求。
+
+## 环境要求
+
+- Node 22.19 及以上（浏览器登录需要内置 `WebSocket`）。
+- 浏览器登录需要一个 Chromium 内核浏览器；其余入口不需要。
+- 聊天不需要 ShadowBot 桌面端。
+
+## 模型
+
+| 模型 id | 显示名 | 云端路径 |
+|---|---|---|
+| `deepseek-v4.1-flash` | DeepSeek V4.1 Flash | `/api/rpa-ai/v1/chat/completions` |
+| `glm-5.3-flash` | GLM 5.3 Flash | `/api/rpa-ai/v1/chat/completions` |
+| `gpt-6-luna` | GPT6 Luna | `/api/rpa-ai/v1/chat/responses` |
+| `gpt-6.1-sol` | GPT6.1 Sol | `/api/rpa-ai/v1/chat/responses` |
+
+模型 id 用 OpenCode 的写法，由云端映射到内部模型代码。模型规格与能力位来自模型目录。
+
+## 安装
+
+```bash
+magpie plugin add github:baijiu666/magpie-ShadowBot
+```
+
+本地调试用仓库路径：
+
+```bash
+magpie plugin add <仓库路径>
+```
+
+## 自检
+
+在仓库根目录运行：
+
+```bash
+node --test
+node tools/check.mjs
+```
+
+## 设计边界
+
+- 不安装或运行 mitmproxy，不改系统代理，不安装证书，不改 hosts，不抓包。
+- 不保存账号密码，不实现账号密码登录。
+- 不伪造登录成功，不伪造模型回答。
+- 聊天只走云端；本机回环地址只出现在「从本机导入」的凭据读取与浏览器登录的调试端口。
+- 不改 ShadowBot 安装、数据与网络设置。
+- 仓库与测试里不出现真实 token。
+
+## 待确认
+
+1. 云端校验 token 的语义：现在用 `deepseek-v4.1-flash` 的一次最小对话请求判定，401/403 视为无效。
+2. 桌面端账号接口的完整响应结构：当前按 `Data.loggedIn` 与 `Data.AccessToken` 处理，兼容大小写与 `data` 包裹。
+3. `completions` 响应只有 `requestCost` / `completionCost` 时的用量换算。
+4. 云端流式协议：现在先取完整结果，再聚合成 SSE。
+
+## License
+
+MIT

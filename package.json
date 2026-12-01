@@ -1,0 +1,41 @@
+{
+  "name": "@baijiu666/magpie-shadowbot",
+  "version": "0.4.0",
+  "description": "magpie provider for ShadowBot（影刀 RPA）：直连 api.winrobot360.com 的四个云端模型，聊天不需要桌面端。支持浏览器登录自动读 token、从本机导入、粘贴平台 token 与 SHADOWBOT_ACCESS_TOKEN。",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": "./index.mjs",
+  "files": [
+    "index.mjs",
+    "src/",
+    "tools/",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "provider",
+    "shadowbot",
+    "影刀",
+    "rpa"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0"
+  },
+  "magpie": {
+    "name": "ShadowBot",
+    "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImciIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIxIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiMxZjI5MzciLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiM0ZjQ2ZTUiLz48L2xpbmVhckdyYWRpZW50PjwvZGVmcz48cmVjdCB3aWR0aD0iNjQiIGhlaWdodD0iNjQiIHJ4PSIxNCIgZmlsbD0idXJsKCNnKSIvPjxwYXRoIGQ9Ik0zMiAxMnY4IiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iMyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PGNpcmNsZSBjeD0iMzIiIGN5PSIxMSIgcj0iMy41IiBmaWxsPSIjZmZmIi8+PHJlY3QgeD0iMTUiIHk9IjIyIiB3aWR0aD0iMzQiIGhlaWdodD0iMjYiIHJ4PSI5IiBmaWxsPSIjZmZmIiBmaWxsLW9wYWNpdHk9IjAuOTQiLz48Y2lyY2xlIGN4PSIyNSIgY3k9IjM0IiByPSIzLjIiIGZpbGw9IiMzMTJlODEiLz48Y2lyY2xlIGN4PSIzOSIgY3k9IjM0IiByPSIzLjIiIGZpbGw9IiMzMTJlODEiLz48cGF0aCBkPSJNMjYgNDFoMTIiIHN0cm9rZT0iIzMxMmU4MSIgc3Ryb2tlLXdpZHRoPSIyLjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjwvc3ZnPg==",
+    "maxConcurrency": 1
+  },
+  "scripts": {
+    "test": "node --test",
+    "check": "node tools/check.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/baijiu666/magpie-ShadowBot.git"
+  }
+}

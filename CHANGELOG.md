@@ -1,0 +1,37 @@
+# Changelog
+
+## 0.4.0 — 2026-12-01
+
+- 四个模型改为直连云端对话接口：`gpt-` 前缀走 `POST /api/rpa-ai/v1/chat/responses`，`deepseek-v4.1-flash` 与 `glm-5.3-flash` 走 `POST /api/rpa-ai/v1/chat/completions`。
+- 请求体改为 `{"roleCode": "copilot", "model": "<模型 id>", "stream": false, "messages": [...]}`，`messages` 沿用 OpenAI 消息数组；删除 `user`、`recordList`、`isDisableProxy`，不发送 `chatId`、`sessionId`、`appId`。
+- `parseChatCompletion` 同时解析 `choices[0].message` 与 `output[].content[].text`，返回 `content`、`reasoning`、`finishReason`、`usage`、`model`。
+- HTTP 200 但 `success: false` 或 `code` 不是 200 时抛云端错误并保留上游 `msg`；401/403 映射 `sign_in_required`。
+- 浏览器登录的 token 校验改用 `deepseek-v4.1-flash` 发最小请求。
+- `auth.loader` 把 OpenAI `messages` 原样传给 transport，不再拼成单段 `user`；流式响应保留真实 `model` 与 `usage`。
+- 测试覆盖两条云端路径、四种模型路由、两种响应形状与错误映射；`tools/check.mjs` 同步路径与请求字段契约。
+- README 写明四个模型、无需桌面端、登录方式、`roleCode: copilot` 与服务端系统提示词无法删除。
+
+## 0.3.0 — 2026-12-01
+
+- `auth.methods` 改为四条：`浏览器登录`（oauth，自动读 token）、`从本机导入`（api + keyless）、`粘贴平台 token`、`读取环境变量`。
+- 新增 `src/browser-login.mjs`：用临时 profile 启动 Chromium 内核浏览器打开 `https://console.yingdao.com/user/login`，轮询 `localStorage` 的 `ACCESS_TOKEN` / `accessToken`，读到后用云端 `POST /api/v1/ai/chat` 做一次最小校验；登录结束、取消或启动失败时关闭进程并删除临时 profile。启动参数带 `--disable-blink-features=AutomationControlled`，不带 `--enable-automation`。支持 Windows / macOS / Linux 的常见 Chromium 内核浏览器，可用 `SHADOWBOT_BROWSER` 指定可执行文件。
+- 新增 `src/local-import.mjs`：先读桌面端 `GET /api/v1/account/current`（要求 `Data.loggedIn === true`），再回落到 CEF `Local Storage/leveldb` 与桌面端日志；返回 token 与账号标签，多个不同 token 全部返回。
+- 新增 `auth.import`：解析多行粘贴的 token 并合并本机来源，按 token 去重，每条带账号标签或序号。
+- 凭据归一化支持字符串、`access`、`key`、`token`，去掉 `Bearer ` 前缀与引号；空值返回结构化 `sign_in_required`，提示改用浏览器登录或本机导入。
+- `tools/check.mjs` 允许 `src/local-import.mjs` 出现本机账号接口，新增「聊天路径只访问云端基址」「浏览器登录指向控制台登录页」检查，`auth.methods` 契约检查同步更新。
+- 新增 `tests/browser-login.test.mjs`、`tests/local-import.test.mjs`、`tests/credential.test.mjs`，覆盖浏览器登录（假 CDP 与假 localStorage，不启动浏览器）、本机导入、多账号导入与无凭据错误。
+- README 重写登录说明；移除 `package.json` 里遗留的 opencode 关键词。
+
+## 0.2.0 — 2026-12-01
+
+- 传输层改为直连 ShadowBot 云端：基址 `https://api.winrobot360.com`，对话接口 `POST /api/v1/ai/chat`，鉴权用 `Authorization: Bearer <token>`。
+- 移除本机 42500 接口、OpenCode 启动、桌面端账号读取与桌面端导入逻辑。
+- `auth.methods` 改为两条临时入口：粘贴平台 token、读取环境变量 `SHADOWBOT_ACCESS_TOKEN`。没有 token 时明确返回 `401 sign_in_required`。
+- `auth.loader` 把 OpenAI `messages` 拼成云端 `user`，解析 `choices[0].message.content`、`reasoning_content` 与 `usage`；流式请求返回聚合后的 SSE。
+- `createTransport` 支持注入 `fetchImpl`、`token`、`signal` 与 `baseURL`。
+- 测试覆盖云端请求形状、响应解析、模型表与未配置 token 错误。
+
+## 0.1.0 — 2026-12-01
+
+- 建立 magpie-ShadowBot 骨架：provider 注册、四个模型、登录入口与 `readShadowBotCredential` 读取边界。
+- 未知能力全部为 `false`，未知规格为 `0`；云端地址与对话路径保持为空。
