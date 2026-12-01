@@ -46,7 +46,7 @@ const { SHADOWBOT_CONSOLE_LOGIN_URL, SHADOWBOT_TOKEN_STORAGE_KEYS } = await impo
   pathToFileURL(repositoryPath("src/browser-login.mjs")).href
 )
 const { LOCAL_IMPORT_HINT } = await import(pathToFileURL(repositoryPath("src/local-import.mjs")).href)
-const { SHADOWBOT_ACCOUNT_INFO_PATH, SHADOWBOT_CHAT_QUOTA_PATH, SHADOWBOT_WALLET_PAGE_PATH } = await import(
+const { SHADOWBOT_ACCOUNT_INFO_PATH, SHADOWBOT_CHAT_QUOTA_PATH } = await import(
   pathToFileURL(repositoryPath("src/account-info.mjs")).href
 )
 const { SHADOWBOT_BASE_URL, SHADOWBOT_CHAT_COMPLETIONS_PATH, SHADOWBOT_CHAT_RESPONSES_PATH, SHADOWBOT_NATIVE_CHAT_PATH, SHADOWBOT_ROLE_CODE, chatPathForModel } = await import(
@@ -67,22 +67,11 @@ const CHECK_COMPLETION_PAYLOAD = {
   model: "deepseek-v4.1-flash",
   choices: [{ message: { role: "assistant", content: "OK" }, finish_reason: "stop" }],
 }
-const CHECK_WALLET_PAYLOAD = {
-  data: [
-    { walletName: "RPA积分池", product: "rpa", totalPointQuota: 100, pointQuotaDOList: [{ pointQuota: 100 }] },
-    { walletName: "AP积分池", product: "ai-power", totalPointQuota: 100, pointQuotaDOList: [{ pointQuota: 100 }] },
-  ],
-}
-
-function createCheckFetch(accountInfoCalls = [], walletCalls = [], quotaCalls = []) {
+function createCheckFetch(accountInfoCalls = [], quotaCalls = []) {
   return async (requestUrl, requestInit) => {
     if (String(requestUrl).endsWith(SHADOWBOT_ACCOUNT_INFO_PATH)) {
       accountInfoCalls.push({ requestUrl, requestInit })
       return Response.json(CHECK_ACCOUNT_PROFILE)
-    }
-    if (String(requestUrl).endsWith(SHADOWBOT_WALLET_PAGE_PATH)) {
-      walletCalls.push({ requestUrl, requestInit })
-      return Response.json(CHECK_WALLET_PAYLOAD)
     }
     if (String(requestUrl).endsWith(SHADOWBOT_CHAT_QUOTA_PATH)) {
       quotaCalls.push({ requestUrl, requestInit })
@@ -309,9 +298,8 @@ if (pluginHooks) {
 
   if (pluginFactory) {
     const accountInfoCalls = []
-    const walletCalls = []
     const quotaCalls = []
-    const usageProbe = await pluginFactory({}, { fetchImpl: createCheckFetch(accountInfoCalls, walletCalls, quotaCalls) })
+    const usageProbe = await pluginFactory({}, { fetchImpl: createCheckFetch(accountInfoCalls, quotaCalls) })
     const usageProblems = []
     if (typeof usageProbe.auth.usage !== "function") usageProblems.push("auth 缺 usage")
     const usageResult = await usageProbe.auth.usage(async () => ({ access: "check-usage-token" }))
@@ -321,12 +309,6 @@ if (pluginHooks) {
     if (!Array.isArray(usageResult.windows)) usageProblems.push("usage.windows 必须是数组")
     if (accountInfoCalls.length !== 1 || !String(accountInfoCalls[0].requestUrl).endsWith(SHADOWBOT_ACCOUNT_INFO_PATH)) {
       usageProblems.push("usage 必须调用账号资料接口 /api/v1/user/info/rich")
-    }
-    if (walletCalls.length !== 1 || !String(walletCalls[0].requestUrl).endsWith(SHADOWBOT_WALLET_PAGE_PATH)) {
-      usageProblems.push("usage 必须调用积分接口 /api/v1/trade/wallet/page")
-    } else {
-      const walletBody = JSON.parse(walletCalls[0].requestInit.body)
-      if (walletBody.page !== 1 || walletBody.size !== 50) usageProblems.push("积分接口请求体必须是 {page:1,size:50}")
     }
     if (quotaCalls.length !== 2 || quotaCalls.some((quotaCall) => !String(quotaCall.requestUrl).endsWith(SHADOWBOT_CHAT_QUOTA_PATH))) {
       usageProblems.push("usage 必须各调用一次 copilot 与 magic-block 的次数接口")
@@ -344,21 +326,6 @@ if (pluginHooks) {
     if (!magicWindow || magicWindow.amount !== 60 || magicWindow.limit !== 100 || magicWindow.display !== "剩余 40 次 · 12-08 17:55 刷新") {
       usageProblems.push("usage.windows 必须有正确的影刀指令次数窗口")
     }
-    const rpaWindow = usageResult.windows?.find((windowEntry) => windowEntry.name === "RPA积分")
-    if (!rpaWindow || rpaWindow.amount !== 100 || rpaWindow.limit !== 100) {
-      usageProblems.push("usage.windows 必须有 RPA 积分窗口，金额 100")
-    }
-    const serviceWindow = usageResult.windows?.find((windowEntry) => windowEntry.name === "增值服务积分")
-    if (!serviceWindow) {
-      usageProblems.push("usage.windows 必须有增值服务积分窗口")
-    } else {
-      if (serviceWindow.amount !== 100 || serviceWindow.limit !== 100) {
-        usageProblems.push("增值服务积分窗口必须用 ai-power 池的总积分")
-      }
-      if (serviceWindow.unit !== "积分" || serviceWindow.display !== "100 积分") {
-        usageProblems.push("增值服务积分窗口必须带单位与显示文本")
-      }
-    }
     const savedToken = process.env[SHADOWBOT_TOKEN_ENV]
     try {
       delete process.env[SHADOWBOT_TOKEN_ENV]
@@ -369,7 +336,7 @@ if (pluginHooks) {
       else process.env[SHADOWBOT_TOKEN_ENV] = savedToken
     }
     if (usageProblems.length) usageProblems.forEach(checkFailed)
-    else checkPassed("auth.usage 从账号资料、积分与次数接口返回账号名、套餐、积分与 AI 对话次数")
+    else checkPassed("auth.usage 从账号资料与次数接口返回账号名、套餐与两套次数")
   }
 
   {

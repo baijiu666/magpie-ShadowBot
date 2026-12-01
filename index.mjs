@@ -1,6 +1,6 @@
 import crypto from "node:crypto"
 
-import { fetchAccountProfile, fetchChatQuota, fetchWalletPoints } from "./src/account-info.mjs"
+import { fetchAccountProfile, fetchChatQuota } from "./src/account-info.mjs"
 import {
   SHADOWBOT_CONSOLE_LOGIN_URL,
   browserLogin,
@@ -310,22 +310,12 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
         const tokenState = await tokenFromAuth(getAuth)
         if (!tokenState.ok) return { error: tokenState.error.message, signIn: "kept", windows: [] }
         const usageSignal = usageOptions?.signal
-        const [profile, walletPoints, copilotQuota, magicQuota] = await Promise.all([
+        const [profile, copilotQuota, magicQuota] = await Promise.all([
           accountProfileOf(tokenState.token, usageSignal),
-          fetchWalletPoints(tokenState.token, { fetchImpl, signal: usageSignal }),
           fetchChatQuota(tokenState.token, { fetchImpl, signal: usageSignal, roleCode: "copilot" }),
           fetchChatQuota(tokenState.token, { fetchImpl, signal: usageSignal, roleCode: "magic-block" }),
         ])
-        const usageWindows = Array.isArray(walletPoints)
-          ? walletPoints.map((walletRecord) => ({
-              name: walletRecord.name,
-              used: 0,
-              amount: walletRecord.points,
-              limit: walletRecord.points,
-              unit: "积分",
-              display: `${walletRecord.points} 积分`,
-            }))
-          : []
+        const usageWindows = []
         for (const [windowName, quotaRecord] of [
           ["AI对话次数", copilotQuota],
           ["影刀指令次数", magicQuota],

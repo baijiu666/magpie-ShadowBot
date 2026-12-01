@@ -27,7 +27,7 @@ ShadowBot 云端在服务端保留固定系统提示词。插件无法删除或�
 - `data.remainDays` 是剩余天数。
 - 账号资料接口读不到时，登录仍然成功，账号名回退成 `ShadowBot`。
 
-额度卡片由 `auth.usage` 提供。`plan`、`user`、`until` 来自账号资料接口；`POST /api/v1/trade/wallet/page`（请求体 `{"page":1,"size":50}`）返回的每个积分池各显示一个窗口（`RPA积分`、`增值服务积分`）。六个模型每次对话返回的 `usedChatTimes` / `chatLimitTimes` / `availableChatTimes` 通过 `POST /api/v1/ai/chat/config/query`（请求体 `{"roleCode":"copilot"}`）查询，显示为「AI对话次数」窗口；同时查询 `magic-block`，显示「影刀指令次数」窗口。两套窗口都带下一次刷新时间。剩余次数由 `chatLimitTimes - usedChatTimes` 计算。并发上限为 5。资料与积分用同一个 token 查询，不重复登录。积分或对话额度不可用时只显示能拿到的窗口。读不到资料时返回错误文本，不让宿主崩溃。
+额度卡片由 `auth.usage` 提供。`plan`、`user`、`until` 来自账号资料接口；`POST /api/v1/ai/chat/config/query` 分别用 `{"roleCode":"copilot"}` 和 `{"roleCode":"magic-block"}` 查询两套次数，显示为「AI对话次数」与「影刀指令次数」。剩余次数由 `chatLimitTimes - usedChatTimes` 计算，窗口带下一次刷新时间。并发上限为 5。读不到账号资料时返回错误文本，不让宿主崩溃。
 
 ## 登录
 
