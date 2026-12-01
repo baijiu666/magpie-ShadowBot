@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0
+
+- 新增第六个入口 `deepseek-v4.1-flash-1017-magic`，显示名为「影刀指令助手（100 次额度）」，走 `/api/v1/ai/chat`、`roleCode: "magic-block"`。
+- `auth.usage` 同时查询 `copilot`（300 次）和 `magic-block`（100 次）两套额度，分别显示。
+
 ## 0.6.0
 
 - 改用独立次数接口 `POST /api/v1/ai/chat/config/query`，请求体 `{roleCode:"copilot"}`，不再靠发对话获取次数。

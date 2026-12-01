@@ -65,6 +65,18 @@ export const MODEL_DEFS = Object.freeze([
     video: false,
     pdf: false,
   },
+  {
+    id: "deepseek-v4.1-flash-1017-magic",
+    name: "影刀指令助手（100 次额度）",
+    context: 1_000_000,
+    output: 384_000,
+    reasoning: ["low", "high", "max"],
+    temperature: true,
+    toolcall: false,
+    image: false,
+    video: false,
+    pdf: false,
+  },
 ])
 
 function variantsOf(reasoningLevels) {

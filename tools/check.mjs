@@ -86,11 +86,12 @@ function createCheckFetch(accountInfoCalls = [], walletCalls = [], quotaCalls = 
     }
     if (String(requestUrl).endsWith(SHADOWBOT_CHAT_QUOTA_PATH)) {
       quotaCalls.push({ requestUrl, requestInit })
-      return Response.json({
-        code: 200,
-        success: true,
-        data: { usedChatTimes: "20", chatLimitTimes: "300", weeklyQuotaRefreshTime: "2026-12-31 17:55:01" },
-      })
+      const roleCode = JSON.parse(requestInit?.body || "{}").roleCode
+      const quotaData =
+        roleCode === "magic-block"
+          ? { usedChatTimes: "60", chatLimitTimes: "100", weeklyQuotaRefreshTime: "2026-12-08 17:55:01" }
+          : { usedChatTimes: "20", chatLimitTimes: "300", weeklyQuotaRefreshTime: "2026-12-31 17:55:01" }
+      return Response.json({ code: 200, success: true, data: quotaData })
     }
     return Response.json(CHECK_COMPLETION_PAYLOAD)
   }
@@ -182,7 +183,7 @@ if (pluginHooks) {
     if (providerDeclaration.npm !== "@ai-sdk/openai-compatible") declarationProblems.push("provider npm 必须是 @ai-sdk/openai-compatible")
     if (providerDeclaration.api !== SHADOWBOT_BASE_URL) declarationProblems.push("provider.api 必须指向 ShadowBot 云端基址")
     const modelIds = Object.keys(providerDeclaration.models || {})
-    if (modelIds.length !== 5) declarationProblems.push(`静态模型表应有 5 个模型，实际 ${modelIds.length} 个`)
+    if (modelIds.length !== 6) declarationProblems.push(`静态模型表应有 6 个模型，实际 ${modelIds.length} 个`)
     for (const [modelId, modelRecord] of Object.entries(providerDeclaration.models || {})) {
       const modelDef = MODEL_DEFS.find((candidateModel) => candidateModel.id === modelId)
       if (modelRecord.id !== modelId) declarationProblems.push(`模型 ${modelId} 的 id 不一致`)
@@ -203,7 +204,7 @@ if (pluginHooks) {
       }
     }
     if (declarationProblems.length) declarationProblems.forEach(checkFailed)
-    else checkPassed("config 注册云端 provider 与 5 个模型")
+    else checkPassed("config 注册云端 provider 与 6 个模型")
   }
 
   {
@@ -327,15 +328,21 @@ if (pluginHooks) {
       const walletBody = JSON.parse(walletCalls[0].requestInit.body)
       if (walletBody.page !== 1 || walletBody.size !== 50) usageProblems.push("积分接口请求体必须是 {page:1,size:50}")
     }
-    if (quotaCalls.length !== 1 || !String(quotaCalls[0].requestUrl).endsWith(SHADOWBOT_CHAT_QUOTA_PATH)) {
-      usageProblems.push("usage 必须调用次数接口 /api/v1/ai/chat/config/query")
+    if (quotaCalls.length !== 2 || quotaCalls.some((quotaCall) => !String(quotaCall.requestUrl).endsWith(SHADOWBOT_CHAT_QUOTA_PATH))) {
+      usageProblems.push("usage 必须各调用一次 copilot 与 magic-block 的次数接口")
     } else {
-      const quotaBody = JSON.parse(quotaCalls[0].requestInit.body)
-      if (quotaBody.roleCode !== "copilot") usageProblems.push("次数接口请求体必须是 {roleCode:'copilot'}")
+      const quotaBodies = quotaCalls.map((quotaCall) => JSON.parse(quotaCall.requestInit.body))
+      if (JSON.stringify(quotaBodies) !== JSON.stringify([{ roleCode: "copilot" }, { roleCode: "magic-block" }])) {
+        usageProblems.push("次数接口请求体必须是 copilot 与 magic-block")
+      }
     }
     const chatWindow = usageResult.windows?.find((windowEntry) => windowEntry.name === "AI对话次数")
     if (!chatWindow || chatWindow.amount !== 20 || chatWindow.limit !== 300 || chatWindow.display !== "剩余 280 次 · 12-31 17:55 刷新") {
       usageProblems.push("usage.windows 必须有正确的 AI 对话次数窗口")
+    }
+    const magicWindow = usageResult.windows?.find((windowEntry) => windowEntry.name === "影刀指令次数")
+    if (!magicWindow || magicWindow.amount !== 60 || magicWindow.limit !== 100 || magicWindow.display !== "剩余 40 次 · 12-08 17:55 刷新") {
+      usageProblems.push("usage.windows 必须有正确的影刀指令次数窗口")
     }
     const rpaWindow = usageResult.windows?.find((windowEntry) => windowEntry.name === "RPA积分")
     if (!rpaWindow || rpaWindow.amount !== 100 || rpaWindow.limit !== 100) {
@@ -403,18 +410,19 @@ if (pluginHooks) {
       ["gpt-6-luna", SHADOWBOT_CHAT_RESPONSES_PATH],
       ["gpt-6.1-sol", SHADOWBOT_CHAT_RESPONSES_PATH],
       ["deepseek-v4.1-flash-1017", SHADOWBOT_NATIVE_CHAT_PATH],
+      ["deepseek-v4.1-flash-1017-magic", SHADOWBOT_NATIVE_CHAT_PATH],
     ]
     for (const [modelId, expectedPath] of modelPathExpectations) {
       if (chatPathForModel(modelId) !== expectedPath) transportProblems.push(`模型 ${modelId} 的云端路径不正确`)
     }
 
     const transportSource = readRepositoryFile("src/transport.mjs")
-    for (const forbiddenField of ["chatId", "sessionId", "appId", "isDisableProxy", "magic-block"]) {
+    for (const forbiddenField of ["chatId", "sessionId", "appId", "isDisableProxy"]) {
       if (transportSource.includes(forbiddenField)) transportProblems.push(`transport 不应出现 ${forbiddenField}`)
     }
 
     if (transportProblems.length) transportProblems.forEach(checkFailed)
-    else checkPassed("transport 指向 ShadowBot 云端 completions、responses 与 native 接口，五个模型路径正确")
+    else checkPassed("transport 指向 ShadowBot 云端 completions、responses 与 native 接口，六个模型路径正确")
   }
 
   if (pluginFactory) {
@@ -422,6 +430,7 @@ if (pluginHooks) {
       ["deepseek-v4.1-flash", SHADOWBOT_CHAT_COMPLETIONS_PATH],
       ["gpt-6-luna", SHADOWBOT_CHAT_RESPONSES_PATH],
       ["deepseek-v4.1-flash-1017", SHADOWBOT_NATIVE_CHAT_PATH],
+      ["deepseek-v4.1-flash-1017-magic", SHADOWBOT_NATIVE_CHAT_PATH],
     ]
     const probeProblems = []
     for (const [modelId, expectedPath] of probeExpectations) {
@@ -451,12 +460,13 @@ if (pluginHooks) {
       }
       const probeBody = JSON.parse(probeRequests[0].requestInit.body)
       const expectedBodyKeys =
-        modelId === "deepseek-v4.1-flash-1017" ? ["recordList", "roleCode", "user"] : ["messages", "model", "roleCode", "stream"]
+        modelId.startsWith("deepseek-v4.1-flash-1017") ? ["recordList", "roleCode", "user"] : ["messages", "model", "roleCode", "stream"]
       if (JSON.stringify(Object.keys(probeBody).sort()) !== JSON.stringify(expectedBodyKeys)) {
         probeProblems.push(`模型 ${modelId} 的请求体字段不正确`)
       }
-      if (modelId === "deepseek-v4.1-flash-1017") {
-        if (probeBody.roleCode !== "copilot" || !Array.isArray(probeBody.recordList)) {
+      if (modelId.startsWith("deepseek-v4.1-flash-1017")) {
+        const expectedRoleCode = modelId.endsWith("-magic") ? "magic-block" : "copilot"
+        if (probeBody.roleCode !== expectedRoleCode || !Array.isArray(probeBody.recordList)) {
           probeProblems.push(`模型 ${modelId} 的 roleCode 或 recordList 不正确`)
         }
         if (!String(probeBody.user || "").includes("检查")) probeProblems.push(`模型 ${modelId} 没有把用户文本放进 user`)

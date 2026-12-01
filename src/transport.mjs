@@ -6,6 +6,11 @@ export const SHADOWBOT_CHAT_COMPLETIONS_PATH = "/api/rpa-ai/v1/chat/completions"
 export const SHADOWBOT_CHAT_RESPONSES_PATH = "/api/rpa-ai/v1/chat/responses"
 export const SHADOWBOT_NATIVE_CHAT_PATH = "/api/v1/ai/chat"
 export const SHADOWBOT_NATIVE_MODEL_ID = "deepseek-v4.1-flash-1017"
+export const SHADOWBOT_NATIVE_MAGIC_MODEL_ID = "deepseek-v4.1-flash-1017-magic"
+const NATIVE_ROLE_CODES = Object.freeze({
+  [SHADOWBOT_NATIVE_MODEL_ID]: "copilot",
+  [SHADOWBOT_NATIVE_MAGIC_MODEL_ID]: "magic-block",
+})
 export const SHADOWBOT_ROLE_CODE = "copilot"
 
 export class ShadowBotCloudError extends Error {
@@ -19,7 +24,7 @@ export class ShadowBotCloudError extends Error {
 }
 
 export function chatPathForModel(modelId) {
-  if (modelId === SHADOWBOT_NATIVE_MODEL_ID) return SHADOWBOT_NATIVE_CHAT_PATH
+  if (Object.hasOwn(NATIVE_ROLE_CODES, modelId)) return SHADOWBOT_NATIVE_CHAT_PATH
   return String(modelId || "").startsWith("gpt-") ? SHADOWBOT_CHAT_RESPONSES_PATH : SHADOWBOT_CHAT_COMPLETIONS_PATH
 }
 
@@ -229,13 +234,14 @@ export function createTransport({ baseURL = SHADOWBOT_BASE_URL, fetchImpl = fetc
       })
     }
 
-    const nativeChat = modelId === SHADOWBOT_NATIVE_MODEL_ID
+    const nativeChat = Object.hasOwn(NATIVE_ROLE_CODES, modelId)
+    const nativeRoleCode = NATIVE_ROLE_CODES[modelId] || roleCode
     const responseRecord = await request(chatPathForModel(modelId), {
       method: "POST",
       token: chatToken,
       signal: chatSignal,
       body: nativeChat
-        ? { user: nativeUserTextOf(messageList), recordList: [], roleCode }
+        ? { user: nativeUserTextOf(messageList), recordList: [], roleCode: nativeRoleCode }
         : { roleCode, model: modelId, stream: false, messages: messageList },
     })
 

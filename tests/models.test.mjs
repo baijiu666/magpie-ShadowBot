@@ -4,7 +4,7 @@ import test from "node:test"
 import { MODEL_DEFS, PROVIDER, PROVIDER_NAME, modelsForConfig, modelsForProvider } from "../src/models.mjs"
 import { SHADOWBOT_BASE_URL } from "../src/transport.mjs"
 
-const EXPECTED_MODEL_IDS = ["deepseek-v4.1-flash", "glm-5.3-flash", "gpt-6-luna", "gpt-6.1-sol", "deepseek-v4.1-flash-1017"]
+const EXPECTED_MODEL_IDS = ["deepseek-v4.1-flash", "glm-5.3-flash", "gpt-6-luna", "gpt-6.1-sol", "deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1017-magic"]
 
 test("模型表就是 ShadowBot 云端内置的四个模型", () => {
   assert.deepEqual(

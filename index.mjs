@@ -310,10 +310,11 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
         const tokenState = await tokenFromAuth(getAuth)
         if (!tokenState.ok) return { error: tokenState.error.message, signIn: "kept", windows: [] }
         const usageSignal = usageOptions?.signal
-        const [profile, walletPoints, chatQuota] = await Promise.all([
+        const [profile, walletPoints, copilotQuota, magicQuota] = await Promise.all([
           accountProfileOf(tokenState.token, usageSignal),
           fetchWalletPoints(tokenState.token, { fetchImpl, signal: usageSignal }),
-          fetchChatQuota(tokenState.token, { fetchImpl, signal: usageSignal }),
+          fetchChatQuota(tokenState.token, { fetchImpl, signal: usageSignal, roleCode: "copilot" }),
+          fetchChatQuota(tokenState.token, { fetchImpl, signal: usageSignal, roleCode: "magic-block" }),
         ])
         const usageWindows = Array.isArray(walletPoints)
           ? walletPoints.map((walletRecord) => ({
@@ -325,17 +326,23 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
               display: `${walletRecord.points} 积分`,
             }))
           : []
-        if (chatQuota) {
+        for (const [windowName, quotaRecord] of [
+          ["AI对话次数", copilotQuota],
+          ["影刀指令次数", magicQuota],
+        ]) {
+          if (!quotaRecord) continue
           const usedPercent =
-            chatQuota.limit > 0 ? Math.round((chatQuota.used / chatQuota.limit) * 10000) / 100 : 0
-          const refreshLabel = refreshLabelOf(chatQuota.refreshAt)
+            quotaRecord.limit > 0 ? Math.round((quotaRecord.used / quotaRecord.limit) * 10000) / 100 : 0
+          const refreshLabel = refreshLabelOf(quotaRecord.refreshAt)
           usageWindows.push({
-            name: "AI对话次数",
+            name: windowName,
             used: usedPercent,
-            amount: chatQuota.used,
-            limit: chatQuota.limit,
+            amount: quotaRecord.used,
+            limit: quotaRecord.limit,
             unit: "次",
-            display: refreshLabel ? `剩余 ${chatQuota.available} 次 · ${refreshLabel} 刷新` : `剩余 ${chatQuota.available} 次`,
+            display: refreshLabel
+              ? `剩余 ${quotaRecord.available} 次 · ${refreshLabel} 刷新`
+              : `剩余 ${quotaRecord.available} 次`,
           })
         }
         if (!profile.accountId) return { error: "读不到 ShadowBot 账号资料", signIn: "kept", windows: usageWindows }

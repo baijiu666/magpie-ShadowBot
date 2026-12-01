@@ -125,11 +125,12 @@ function createCloudFetch(completion = completionsPayload(), wallet = walletPayl
     }
     if (String(requestUrl).endsWith(SHADOWBOT_WALLET_PAGE_PATH)) return jsonResponse(wallet)
     if (String(requestUrl).endsWith(SHADOWBOT_CHAT_QUOTA_PATH)) {
-      return jsonResponse({
-        code: 200,
-        success: true,
-        data: { usedChatTimes: "20", chatLimitTimes: "300", weeklyQuotaRefreshTime: "2026-12-31 17:55:01" },
-      })
+      const roleCode = JSON.parse(requestInit?.body || "{}").roleCode
+      const quotaData =
+        roleCode === "magic-block"
+          ? { usedChatTimes: "60", chatLimitTimes: "100", weeklyQuotaRefreshTime: "2026-12-08 17:55:01" }
+          : { usedChatTimes: "20", chatLimitTimes: "300", weeklyQuotaRefreshTime: "2026-12-31 17:55:01" }
+      return jsonResponse({ code: 200, success: true, data: quotaData })
     }
     return jsonResponse(completion)
   }
@@ -174,7 +175,7 @@ test("config 注册云端 provider 与静态模型表；已有配置不覆盖", 
   assert.equal(providerDeclaration.name, "影刀 ShadowBot")
   assert.equal(providerDeclaration.npm, "@ai-sdk/openai-compatible")
   assert.equal(providerDeclaration.api, SHADOWBOT_BASE_URL)
-  assert.equal(Object.keys(providerDeclaration.models).length, 5)
+  assert.equal(Object.keys(providerDeclaration.models).length, 6)
   for (const modelRecord of Object.values(providerDeclaration.models)) {
     assert.equal(modelRecord.api.url, SHADOWBOT_BASE_URL)
   }
@@ -399,10 +400,11 @@ test("usage 用同一个 token 查账号资料、积分与 AI 对话次数", asy
     { name: "RPA积分", used: 0, amount: 100, limit: 100, unit: "积分", display: "100 积分" },
     { name: "增值服务积分", used: 0, amount: 100, limit: 100, unit: "积分", display: "100 积分" },
     { name: "AI对话次数", used: 6.67, amount: 20, limit: 300, unit: "次", display: "剩余 280 次 · 12-31 17:55 刷新" },
+    { name: "影刀指令次数", used: 60, amount: 60, limit: 100, unit: "次", display: "剩余 40 次 · 12-08 17:55 刷新" },
   ])
 
   const requestUrls = cloudFetch.calls.map((recordedCall) => String(recordedCall.requestUrl))
-  assert.equal(requestUrls.length, 3)
+  assert.equal(requestUrls.length, 4)
   assert.ok(requestUrls.some((requestUrl) => requestUrl.endsWith(SHADOWBOT_ACCOUNT_INFO_PATH)))
   assert.ok(requestUrls.some((requestUrl) => requestUrl.endsWith(SHADOWBOT_WALLET_PAGE_PATH)))
   assert.ok(requestUrls.some((requestUrl) => requestUrl.endsWith(SHADOWBOT_CHAT_QUOTA_PATH)))
@@ -413,10 +415,10 @@ test("usage 用同一个 token 查账号资料、积分与 AI 对话次数", asy
     String(recordedCall.requestUrl).endsWith(SHADOWBOT_WALLET_PAGE_PATH),
   )
   assert.deepEqual(JSON.parse(walletCall.requestInit.body), { page: 1, size: 50 })
-  const quotaCall = cloudFetch.calls.find((recordedCall) =>
-    String(recordedCall.requestUrl).endsWith(SHADOWBOT_CHAT_QUOTA_PATH),
-  )
-  assert.deepEqual(JSON.parse(quotaCall.requestInit.body), { roleCode: "copilot" })
+  const quotaBodies = cloudFetch.calls
+    .filter((recordedCall) => String(recordedCall.requestUrl).endsWith(SHADOWBOT_CHAT_QUOTA_PATH))
+    .map((recordedCall) => JSON.parse(recordedCall.requestInit.body))
+  assert.deepEqual(quotaBodies, [{ roleCode: "copilot" }, { roleCode: "magic-block" }])
 })
 
 test("usage 按每个钱包分别返回积分窗口，未知类型用钱包名", async () => {
@@ -430,6 +432,7 @@ test("usage 按每个钱包分别返回积分窗口，未知类型用钱包名",
     { name: "RPA积分", used: 0, amount: 100, limit: 100, unit: "积分", display: "100 积分" },
     { name: "其它积分池", used: 0, amount: 5, limit: 5, unit: "积分", display: "5 积分" },
     { name: "AI对话次数", used: 6.67, amount: 20, limit: 300, unit: "次", display: "剩余 280 次 · 12-31 17:55 刷新" },
+    { name: "影刀指令次数", used: 60, amount: 60, limit: 100, unit: "次", display: "剩余 40 次 · 12-08 17:55 刷新" },
   ])
 })
 
@@ -445,6 +448,7 @@ test("积分接口失败时 usage 仍返回账号资料，窗口为空", async (
   assert.equal(usageResult.plan, "创业版")
   assert.deepEqual(usageResult.windows, [
     { name: "AI对话次数", used: 6.67, amount: 20, limit: 300, unit: "次", display: "剩余 280 次 · 12-31 17:55 刷新" },
+    { name: "影刀指令次数", used: 60, amount: 60, limit: 100, unit: "次", display: "剩余 40 次 · 12-08 17:55 刷新" },
   ])
 })
 
@@ -481,7 +485,7 @@ test("loader 的 /models 不需要 token，直接返回静态目录", async () =
   assert.equal(response.status, 200)
   const responseBody = await response.json()
   assert.equal(responseBody.object, "list")
-  assert.equal(responseBody.data.length, 5)
+  assert.equal(responseBody.data.length, 6)
   assert.ok(responseBody.data.some((modelRecord) => modelRecord.id === "gpt-6.1-sol"))
 })
 
@@ -710,5 +714,5 @@ test("从本机导入的 token 与浏览器登录的 token 都能直接用于云
 
 test("provider.models 返回静态目录", async () => {
   const models = await hooks.provider.models(undefined, {})
-  assert.deepEqual(Object.keys(models), ["deepseek-v4.1-flash", "glm-5.3-flash", "gpt-6-luna", "gpt-6.1-sol", "deepseek-v4.1-flash-1017"])
+  assert.deepEqual(Object.keys(models), ["deepseek-v4.1-flash", "glm-5.3-flash", "gpt-6-luna", "gpt-6.1-sol", "deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1017-magic"])
 })
