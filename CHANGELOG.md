@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+
+- 浏览器登录改用个人用户可用的 `https://rpa-client.yingdao.com/login`，并读取 `token` / `accessToken` / `ACCESS_TOKEN`。
+
 ## 0.4.1 — 2026-12-01
 
 - 新增 `src/account-info.mjs`：用 token 调 `GET /api/v1/user/info/rich`，返回 `accountId`、`name`、`uuid`、`phone`、`plan`、`expiresAt`、`remainDays`；失败返回空资料。

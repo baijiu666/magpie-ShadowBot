@@ -35,7 +35,7 @@ ShadowBot 云端在服务端保留固定系统提示词。插件无法删除或�
 
 ### 浏览器登录
 
-点「浏览器登录」后，插件用本机 Chromium 内核浏览器打开 ShadowBot 控制台登录页 `https://console.yingdao.com/user/login`。你在窗口里手动登录，插件轮询页面 `localStorage` 的 `ACCESS_TOKEN`，同时兼容 `accessToken`。读到非空 token 后，插件用 `deepseek-v4.1-flash` 发一次最小对话请求，校验成功才返回成功。
+点「浏览器登录」后，插件用本机 Chromium 内核浏览器打开 ShadowBot 控制台登录页 `https://rpa-client.yingdao.com/login`。你在窗口里手动登录，插件轮询页面 `localStorage` 的 `ACCESS_TOKEN`，同时兼容 `accessToken` 与 `token`。读到非空 token 后，插件用 `deepseek-v4.1-flash` 发一次最小对话请求，校验成功才返回成功。
 
 - 支持的浏览器：Chrome、Edge、Chromium、Brave、Vivaldi、Opera，以及 360 极速/安全、QQ、搜狗、2345、猎豹、UC、夸克等 Windows 常见 Chromium 内核浏览器；macOS 与 Linux 走各自的常见安装路径。
 - 找不到浏览器时，用环境变量 `SHADOWBOT_BROWSER` 指向浏览器可执行文件。
@@ -50,7 +50,7 @@ ShadowBot 云端在服务端保留固定系统提示词。插件无法删除或�
 本机装过 ShadowBot 桌面端并登录过，就可以一键导入。这只是可选的 token 来源，聊天不使用桌面端。
 
 1. 先读桌面端账号接口 `Data.loggedIn`；为 `true` 时取 `Data` 里的 `AccessToken` / `accessToken`，账号标签取 `DisplayName` / `displayName` / `Name` / `userName`。
-2. 桌面端没开或没有 token 时，读 CEF 缓存 `%LOCALAPPDATA%\ShadowBot\cef_main\cache\Local Storage\leveldb` 里的 `ACCESS_TOKEN` / `accessToken`。
+2. 桌面端没开或没有 token 时，读 CEF 缓存 `%LOCALAPPDATA%\ShadowBot\cef_main\cache\Local Storage\leveldb` 里的 `ACCESS_TOKEN` / `accessToken` / `token`。
 3. 再读桌面端日志 `%LOCALAPPDATA%\ShadowBot\log\*.log` 里的 `current token:[...]`。
 
 多个来源出现不同的 token 时全部导入，按 token 去重；每个 token 都查一次账号资料，账号名取 `data.name`，查不到时用本机标签。桌面端没开、也没有任何本机 token 时，提示「先启动并登录 ShadowBot 桌面端」或改用浏览器登录。

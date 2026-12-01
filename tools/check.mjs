@@ -227,7 +227,7 @@ if (pluginHooks) {
     })
     const oauthProblems = []
     const loginDescriptor = await oauthProbe.auth.methods[0].authorize()
-    if (loginDescriptor?.url !== SHADOWBOT_CONSOLE_LOGIN_URL) oauthProblems.push("浏览器登录应打开 ShadowBot 控制台登录页")
+    if (loginDescriptor?.url !== SHADOWBOT_CONSOLE_LOGIN_URL) oauthProblems.push("浏览器登录应打开 ShadowBot 客户端登录页")
     if (loginDescriptor?.method !== "auto" || loginDescriptor?.opened !== true) {
       oauthProblems.push("浏览器登录应声明 method=auto 且 opened=true")
     }
@@ -503,13 +503,13 @@ if (pluginHooks) {
 }
 
 {
-  const consoleKeysPresent = ["ACCESS_TOKEN", "accessToken"].every((storageKey) =>
+  const consoleKeysPresent = ["ACCESS_TOKEN", "accessToken", "token"].every((storageKey) =>
     SHADOWBOT_TOKEN_STORAGE_KEYS.includes(storageKey),
   )
-  if (SHADOWBOT_CONSOLE_LOGIN_URL !== "https://console.yingdao.com/user/login" || !consoleKeysPresent) {
-    checkFailed("浏览器登录必须打开 console.yingdao.com 登录页并读取 ACCESS_TOKEN / accessToken")
+  if (SHADOWBOT_CONSOLE_LOGIN_URL !== "https://rpa-client.yingdao.com/login" || !consoleKeysPresent) {
+    checkFailed("浏览器登录必须打开 rpa-client.yingdao.com 登录页并读取 ACCESS_TOKEN / accessToken / token")
   } else {
-    checkPassed("浏览器登录指向控制台登录页，读取 localStorage 的 ACCESS_TOKEN / accessToken")
+    checkPassed("浏览器登录指向客户端登录页，读取 localStorage 的 ACCESS_TOKEN / accessToken / token")
   }
 }
 

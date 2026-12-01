@@ -5,8 +5,8 @@ import { join } from "node:path"
 
 import { isTokenShaped, normalizeShadowBotToken } from "./credential.mjs"
 
-export const SHADOWBOT_CONSOLE_LOGIN_URL = "https://console.yingdao.com/user/login"
-export const SHADOWBOT_TOKEN_STORAGE_KEYS = Object.freeze(["ACCESS_TOKEN", "accessToken"])
+export const SHADOWBOT_CONSOLE_LOGIN_URL = "https://rpa-client.yingdao.com/login"
+export const SHADOWBOT_TOKEN_STORAGE_KEYS = Object.freeze(["ACCESS_TOKEN", "accessToken", "token"])
 export const BROWSER_LOGIN_TIMEOUT_MS = 5 * 60 * 1000
 export const BROWSER_POLL_INTERVAL_MS = 1500
 export const BROWSER_START_TIMEOUT_MS = 15 * 1000
