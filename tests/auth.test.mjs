@@ -1,7 +1,11 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import operatingSystem from "node:os"
+import path from "node:path"
 
 import { ShadowBotPlugin } from "../index.mjs"
+process.env.MAGPIE_SHADOWBOT_QUOTA_CACHE = path.join(operatingSystem.tmpdir(), `shadowbot-quota-${process.pid}.json`)
+
 import { SHADOWBOT_ACCOUNT_INFO_PATH, SHADOWBOT_WALLET_PAGE_PATH } from "../src/account-info.mjs"
 import { SHADOWBOT_CONSOLE_LOGIN_URL } from "../src/browser-login.mjs"
 import { SHADOWBOT_TOKEN_ENV } from "../src/credential.mjs"
@@ -51,6 +55,7 @@ function completionsPayload(model = "deepseek-v4.1-flash") {
     usedChatTimes: "20",
     chatLimitTimes: "300",
     availableChatTimes: "280",
+    weeklyQuotaRefreshTime: "2026-12-31 17:55:01",
   }
 }
 
@@ -417,7 +422,7 @@ test("usage 没有缓存时用一次最小请求获取 AI 对话次数", async (
     amount: 20,
     limit: 300,
     unit: "次",
-    display: "剩余 280 次",
+    display: "剩余 280 次 · 12-31 17:55 刷新",
   })
   assert.ok(cloudFetch.calls.some((recordedCall) => String(recordedCall.requestUrl).endsWith(SHADOWBOT_CHAT_COMPLETIONS_PATH)))
 })
@@ -438,7 +443,7 @@ test("usage 在一次对话后显示 AI 对话次数", async () => {
     amount: 20,
     limit: 300,
     unit: "次",
-    display: "剩余 280 次",
+    display: "剩余 280 次 · 12-31 17:55 刷新",
   })
 })
 

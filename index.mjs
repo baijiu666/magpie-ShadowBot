@@ -1,4 +1,7 @@
 import crypto from "node:crypto"
+import fileSystem from "node:fs"
+import operatingSystem from "node:os"
+import path from "node:path"
 
 import { fetchAccountProfile, fetchWalletPoints } from "./src/account-info.mjs"
 import {
@@ -119,33 +122,79 @@ async function tokenFromAuth(getAuth) {
 }
 
 const CHAT_QUOTA_TTL_MS = 12 * 60 * 60 * 1000
-const CHAT_QUOTA_CACHE_LIMIT = 32
-const chatQuotaCache = new Map()
+const CHAT_QUOTA_CACHE_LIMIT = 64
+const CHAT_QUOTA_CACHE_FILE_ENV = "MAGPIE_SHADOWBOT_QUOTA_CACHE"
+let chatQuotaCache = null
+
+function chatQuotaCacheFile() {
+  return process.env[CHAT_QUOTA_CACHE_FILE_ENV] || path.join(operatingSystem.homedir(), ".cache", "magpie", "shadowbot-chat-quota.json")
+}
 
 function chatQuotaKeyOf(token) {
   return crypto.createHash("sha256").update(String(token || "")).digest("hex")
 }
 
-function recordChatQuota(token, completion) {
-  const quota = completion?.quota
-  if (!quota || quota.limit <= 0) return
-  const cacheKey = chatQuotaKeyOf(token)
-  chatQuotaCache.delete(cacheKey)
-  chatQuotaCache.set(cacheKey, { ...quota, recordedAt: Date.now() })
-  while (chatQuotaCache.size > CHAT_QUOTA_CACHE_LIMIT) {
-    chatQuotaCache.delete(chatQuotaCache.keys().next().value)
-  }
+function accountChatQuotaKeyOf(accountId) {
+  const normalizedAccountId = String(accountId || "").trim()
+  return normalizedAccountId ? `account:${normalizedAccountId}` : ""
 }
 
-function cachedChatQuota(token) {
-  const cacheKey = chatQuotaKeyOf(token)
-  const cached = chatQuotaCache.get(cacheKey)
-  if (!cached) return null
-  if (Date.now() - cached.recordedAt > CHAT_QUOTA_TTL_MS) {
-    chatQuotaCache.delete(cacheKey)
-    return null
+function loadChatQuotaCache() {
+  if (chatQuotaCache) return chatQuotaCache
+  chatQuotaCache = new Map()
+  try {
+    const payload = JSON.parse(fileSystem.readFileSync(chatQuotaCacheFile(), "utf8"))
+    for (const [cacheKey, cacheValue] of Object.entries(payload?.entries || {})) {
+      if (cacheValue && Number.isFinite(cacheValue.recordedAt)) chatQuotaCache.set(cacheKey, cacheValue)
+    }
+  } catch {}
+  return chatQuotaCache
+}
+
+function persistChatQuotaCache() {
+  try {
+    const filePath = chatQuotaCacheFile()
+    fileSystem.mkdirSync(path.dirname(filePath), { recursive: true })
+    const temporaryPath = `${filePath}.${process.pid}.tmp`
+    fileSystem.writeFileSync(temporaryPath, JSON.stringify({ entries: Object.fromEntries(loadChatQuotaCache()) }))
+    fileSystem.renameSync(temporaryPath, filePath)
+  } catch {}
+}
+
+function recordChatQuota(token, completion, accountId = "") {
+  const quota = completion?.quota
+  if (!quota || quota.limit <= 0) return
+  const cache = loadChatQuotaCache()
+  const cacheKeys = [chatQuotaKeyOf(token), accountChatQuotaKeyOf(accountId)].filter(Boolean)
+  for (const cacheKey of cacheKeys) {
+    cache.delete(cacheKey)
+    cache.set(cacheKey, { ...quota, recordedAt: Date.now() })
   }
-  return cached
+  while (cache.size > CHAT_QUOTA_CACHE_LIMIT) {
+    cache.delete(cache.keys().next().value)
+  }
+  persistChatQuotaCache()
+}
+
+function cachedChatQuota(token, accountId = "") {
+  const cache = loadChatQuotaCache()
+  const cacheKeys = [accountChatQuotaKeyOf(accountId), chatQuotaKeyOf(token)].filter(Boolean)
+  for (const cacheKey of cacheKeys) {
+    const cached = cache.get(cacheKey)
+    if (!cached) continue
+    if (Date.now() - cached.recordedAt > CHAT_QUOTA_TTL_MS) {
+      cache.delete(cacheKey)
+      persistChatQuotaCache()
+      continue
+    }
+    return cached
+  }
+  return null
+}
+
+function refreshLabelOf(refreshAt) {
+  const match = /^\d{4}-(\d{2}-\d{2})[ T](\d{2}:\d{2})/u.exec(String(refreshAt || ""))
+  return match ? `${match[1]} ${match[2]}` : ""
 }
 
 export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
@@ -337,27 +386,23 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
         const tokenState = await tokenFromAuth(getAuth)
         if (!tokenState.ok) return { error: tokenState.error.message, signIn: "kept", windows: [] }
         const usageSignal = usageOptions?.signal
-        const chatQuotaPromise = (async () => {
-          let chatQuota = cachedChatQuota(tokenState.token)
-          if (!chatQuota && probeChatQuota) {
-            try {
-              const completion = await createTransport({ baseURL: SHADOWBOT_BASE_URL, fetchImpl }).chat({
-                model: DEFAULT_MODEL_ID,
-                input: BROWSER_VERIFICATION_INPUT,
-                token: tokenState.token,
-                signal: usageSignal,
-              })
-              recordChatQuota(tokenState.token, completion)
-              chatQuota = cachedChatQuota(tokenState.token)
-            } catch {}
-          }
-          return chatQuota
-        })()
-        const [profile, walletPoints, chatQuota] = await Promise.all([
+        const [profile, walletPoints] = await Promise.all([
           accountProfileOf(tokenState.token, usageSignal),
           fetchWalletPoints(tokenState.token, { fetchImpl, signal: usageSignal }),
-          chatQuotaPromise,
         ])
+        let chatQuota = cachedChatQuota(tokenState.token, probeChatQuota ? profile.accountId : "")
+        if (!chatQuota && probeChatQuota) {
+          try {
+            const completion = await createTransport({ baseURL: SHADOWBOT_BASE_URL, fetchImpl }).chat({
+              model: DEFAULT_MODEL_ID,
+              input: BROWSER_VERIFICATION_INPUT,
+              token: tokenState.token,
+              signal: usageSignal,
+            })
+            recordChatQuota(tokenState.token, completion, profile.accountId)
+            chatQuota = cachedChatQuota(tokenState.token, profile.accountId)
+          } catch {}
+        }
         const usageWindows = Array.isArray(walletPoints)
           ? walletPoints.map((walletRecord) => ({
               name: walletRecord.name,
@@ -371,13 +416,14 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
         if (chatQuota) {
           const usedPercent =
             chatQuota.limit > 0 ? Math.round((chatQuota.used / chatQuota.limit) * 10000) / 100 : 0
+          const refreshLabel = refreshLabelOf(chatQuota.refreshAt)
           usageWindows.push({
             name: "AI对话次数",
             used: usedPercent,
             amount: chatQuota.used,
             limit: chatQuota.limit,
             unit: "次",
-            display: `剩余 ${chatQuota.available} 次`,
+            display: refreshLabel ? `剩余 ${chatQuota.available} 次 · ${refreshLabel} 刷新` : `剩余 ${chatQuota.available} 次`,
           })
         }
         if (!profile.accountId) return { error: "读不到 ShadowBot 账号资料", signIn: "kept", windows: usageWindows }

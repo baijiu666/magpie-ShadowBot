@@ -2,7 +2,10 @@
 
 import fileSystem from "node:fs"
 import path from "node:path"
+import operatingSystem from "node:os"
 import { fileURLToPath, pathToFileURL } from "node:url"
+
+process.env.MAGPIE_SHADOWBOT_QUOTA_CACHE = path.join(operatingSystem.tmpdir(), `shadowbot-quota-check-${process.pid}.json`)
 
 const REPOSITORY_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..")
 const repositoryPath = (relativePath) => path.join(REPOSITORY_ROOT, relativePath)

@@ -112,6 +112,7 @@ export function parseChatCompletion(payload, bodyText = "") {
     used: Number(payload?.usedChatTimes ?? nestedPayload.usedChatTimes) || 0,
     limit: Number(payload?.chatLimitTimes ?? nestedPayload.chatLimitTimes) || 0,
     available: Number(payload?.availableChatTimes ?? nestedPayload.availableChatTimes) || 0,
+    refreshAt: String(payload?.weeklyQuotaRefreshTime ?? nestedPayload.weeklyQuotaRefreshTime ?? ""),
   }
 
   if (choices && choices.length > 0) {
