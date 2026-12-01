@@ -344,6 +344,10 @@ if (pluginHooks) {
       const walletBody = JSON.parse(walletCalls[0].requestInit.body)
       if (walletBody.page !== 1 || walletBody.size !== 50) usageProblems.push("积分接口请求体必须是 {page:1,size:50}")
     }
+    const rpaWindow = usageResult.windows?.find((windowEntry) => windowEntry.name === "RPA积分")
+    if (!rpaWindow || rpaWindow.amount !== 100 || rpaWindow.limit !== 100) {
+      usageProblems.push("usage.windows 必须有 RPA 积分窗口，金额 100")
+    }
     const serviceWindow = usageResult.windows?.find((windowEntry) => windowEntry.name === "增值服务积分")
     if (!serviceWindow) {
       usageProblems.push("usage.windows 必须有增值服务积分窗口")
@@ -365,7 +369,7 @@ if (pluginHooks) {
       else process.env[SHADOWBOT_TOKEN_ENV] = savedToken
     }
     if (usageProblems.length) usageProblems.forEach(checkFailed)
-    else checkPassed("auth.usage 从账号资料与积分接口返回账号名、套餐与增值服务积分")
+    else checkPassed("auth.usage 从账号资料与积分接口返回账号名、套餐与两个积分池")
   }
 
   {

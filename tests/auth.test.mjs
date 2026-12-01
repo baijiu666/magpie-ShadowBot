@@ -405,7 +405,7 @@ test("auth.methods 不再提供 api 类型与环境变量登录", () => {
   )
 })
 
-test("usage 用同一个 token 查账号资料与积分，返回账号名、套餐与增值服务积分", async () => {
+test("usage 用同一个 token 查账号资料与积分，返回账号名、套餐与两个积分池", async () => {
   const cloudFetch = createCloudFetch()
   const usageHooks = await ShadowBotPlugin({}, { fetchImpl: cloudFetch.fetchImpl })
   const usageResult = await usageHooks.auth.usage(async () => ({ access: "fake-browser-token" }))
@@ -415,6 +415,7 @@ test("usage 用同一个 token 查账号资料与积分，返回账号名、套�
   assert.equal(usageResult.renew, "off")
   assert.equal(usageResult.signIn, "kept")
   assert.deepEqual(usageResult.windows, [
+    { name: "RPA积分", used: 0, amount: 100, limit: 100, unit: "积分", display: "100 积分" },
     { name: "增值服务积分", used: 0, amount: 100, limit: 100, unit: "积分", display: "100 积分" },
   ])
 
@@ -431,7 +432,7 @@ test("usage 用同一个 token 查账号资料与积分，返回账号名、套�
   assert.deepEqual(JSON.parse(walletCall.requestInit.body), { page: 1, size: 50 })
 })
 
-test("usage 找不到 ai-power 池时汇总所有点数额度", async () => {
+test("usage 按每个钱包分别返回积分窗口，未知类型用钱包名", async () => {
   const cloudFetch = createCloudFetch(completionsPayload(), walletPayload([
     { walletName: "RPA积分池", product: "rpa", pointQuotaDOList: [{ pointQuota: 40 }, { pointQuota: 60 }] },
     { walletName: "其它积分池", product: "other", pointQuotaDOList: [{ pointQuota: 5 }] },
@@ -439,7 +440,8 @@ test("usage 找不到 ai-power 池时汇总所有点数额度", async () => {
   const usageHooks = await ShadowBotPlugin({}, { fetchImpl: cloudFetch.fetchImpl })
   const usageResult = await usageHooks.auth.usage(async () => ({ access: "fake-browser-token" }))
   assert.deepEqual(usageResult.windows, [
-    { name: "增值服务积分", used: 0, amount: 105, limit: 105, unit: "积分", display: "105 积分" },
+    { name: "RPA积分", used: 0, amount: 100, limit: 100, unit: "积分", display: "100 积分" },
+    { name: "其它积分池", used: 0, amount: 5, limit: 5, unit: "积分", display: "5 积分" },
   ])
 })
 

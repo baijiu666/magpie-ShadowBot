@@ -348,19 +348,16 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
           accountProfileOf(tokenState.token, usageSignal),
           fetchWalletPoints(tokenState.token, { fetchImpl, signal: usageSignal }),
         ])
-        const usageWindows =
-          walletPoints === null
-            ? []
-            : [
-                {
-                  name: "增值服务积分",
-                  used: 0,
-                  amount: walletPoints,
-                  limit: walletPoints,
-                  unit: "积分",
-                  display: `${walletPoints} 积分`,
-                },
-              ]
+        const usageWindows = Array.isArray(walletPoints)
+          ? walletPoints.map((walletRecord) => ({
+              name: walletRecord.name,
+              used: 0,
+              amount: walletRecord.points,
+              limit: walletRecord.points,
+              unit: "积分",
+              display: `${walletRecord.points} 积分`,
+            }))
+          : []
         if (!profile.accountId) return { error: "读不到 ShadowBot 账号资料", signIn: "kept", windows: usageWindows }
         return {
           plan: profile.plan,

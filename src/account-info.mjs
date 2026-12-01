@@ -4,7 +4,6 @@ export const SHADOWBOT_ACCOUNT_INFO_PATH = "/api/v1/user/info/rich"
 export const SHADOWBOT_WALLET_PAGE_PATH = "/api/v1/trade/wallet/page"
 
 const PLAN_DISPLAY_NAMES = new Map([["Startup Edition", "创业版"]])
-const SERVICE_POINTS_PRODUCT = "ai-power"
 const WALLET_PAGE_REQUEST = { page: 1, size: 50 }
 
 const EMPTY_ACCOUNT_PROFILE = Object.freeze({
@@ -74,6 +73,14 @@ function totalPointsOf(walletRecord) {
   return Number.isFinite(totalPointQuota) ? totalPointQuota : pointSumOf(walletRecord)
 }
 
+function walletDisplayName(walletRecord) {
+  const product = String(walletRecord?.product ?? "").trim()
+  if (product === "ai-power") return "增值服务积分"
+  if (product === "rpa") return "RPA积分"
+  const walletName = String(walletRecord?.walletName ?? "").trim()
+  return walletName || product || "积分"
+}
+
 export async function fetchWalletPoints(token, { fetchImpl = fetch, signal } = {}) {
   const accessToken = String(token ?? "").trim()
   if (!accessToken) return null
@@ -94,7 +101,9 @@ export async function fetchWalletPoints(token, { fetchImpl = fetch, signal } = {
   const walletList = Array.isArray(walletResponse.data?.data) ? walletResponse.data.data : null
   if (!walletList) return null
 
-  const servicePointsWallet = walletList.find((walletRecord) => walletRecord?.product === SERVICE_POINTS_PRODUCT)
-  if (servicePointsWallet) return totalPointsOf(servicePointsWallet)
-  return walletList.reduce((totalPoints, walletRecord) => totalPoints + pointSumOf(walletRecord), 0)
+  return walletList.map((walletRecord) => ({
+    name: walletDisplayName(walletRecord),
+    product: String(walletRecord?.product ?? "").trim(),
+    points: totalPointsOf(walletRecord),
+  }))
 }
