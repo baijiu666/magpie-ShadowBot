@@ -21,6 +21,10 @@ const ACCOUNT_NAMES = new Map([
   ["fake-desktop-token", "baijiu666"],
   ["fake-paste-token-2", "baijiu666"],
   ["fake-imported-token", "baijiu666"],
+  ["fake-usage-token-pools", "baijiu666"],
+  ["fake-quota-token", "baijiu666"],
+  ["fake-usage-token-wallets", "baijiu666"],
+  ["fake-usage-token-failure", "baijiu666"],
 ])
 
 function jsonResponse(payload, status = 200) {
@@ -41,6 +45,9 @@ function completionsPayload(model = "deepseek-v4.1-flash") {
       },
     ],
     usage: { prompt_tokens: 9, completion_tokens: 4, total_tokens: 13 },
+    usedChatTimes: "20",
+    chatLimitTimes: "300",
+    availableChatTimes: "280",
   }
 }
 
@@ -408,7 +415,7 @@ test("auth.methods 不再提供 api 类型与环境变量登录", () => {
 test("usage 用同一个 token 查账号资料与积分，返回账号名、套餐与两个积分池", async () => {
   const cloudFetch = createCloudFetch()
   const usageHooks = await ShadowBotPlugin({}, { fetchImpl: cloudFetch.fetchImpl })
-  const usageResult = await usageHooks.auth.usage(async () => ({ access: "fake-browser-token" }))
+  const usageResult = await usageHooks.auth.usage(async () => ({ access: "fake-usage-token-pools" }))
   assert.equal(usageResult.user, "baijiu666")
   assert.equal(usageResult.plan, "创业版")
   assert.equal(usageResult.until, "2027-01-01 23:59:59")
@@ -424,12 +431,33 @@ test("usage 用同一个 token 查账号资料与积分，返回账号名、套�
   assert.ok(requestUrls.some((requestUrl) => requestUrl.endsWith(SHADOWBOT_ACCOUNT_INFO_PATH)))
   assert.ok(requestUrls.some((requestUrl) => requestUrl.endsWith(SHADOWBOT_WALLET_PAGE_PATH)))
   for (const recordedCall of cloudFetch.calls) {
-    assert.equal(recordedCall.requestInit.headers.get("authorization"), "Bearer fake-browser-token")
+    assert.equal(recordedCall.requestInit.headers.get("authorization"), "Bearer fake-usage-token-pools")
   }
   const walletCall = cloudFetch.calls.find((recordedCall) =>
     String(recordedCall.requestUrl).endsWith(SHADOWBOT_WALLET_PAGE_PATH),
   )
   assert.deepEqual(JSON.parse(walletCall.requestInit.body), { page: 1, size: 50 })
+})
+
+
+test("usage 在一次对话后显示 AI 对话次数", async () => {
+  const cloudFetch = createCloudFetch()
+  const usageHooks = await ShadowBotPlugin({}, { fetchImpl: cloudFetch.fetchImpl })
+  const loader = await usageHooks.auth.loader(async () => ({ access: "fake-quota-token" }))
+  await loader.fetch("https://placeholder.invalid/v1/chat/completions", {
+    method: "POST",
+    body: JSON.stringify({ model: "deepseek-v4.1-flash", messages: [{ role: "user", content: "你好" }] }),
+  })
+  const usageResult = await usageHooks.auth.usage(async () => ({ access: "fake-quota-token" }))
+  const chatWindow = usageResult.windows.find((windowEntry) => windowEntry.name === "AI对话次数")
+  assert.deepEqual(chatWindow, {
+    name: "AI对话次数",
+    used: 6.67,
+    amount: 20,
+    limit: 300,
+    unit: "次",
+    display: "剩余 280 次",
+  })
 })
 
 test("usage 按每个钱包分别返回积分窗口，未知类型用钱包名", async () => {
@@ -438,7 +466,7 @@ test("usage 按每个钱包分别返回积分窗口，未知类型用钱包名",
     { walletName: "其它积分池", product: "other", pointQuotaDOList: [{ pointQuota: 5 }] },
   ]))
   const usageHooks = await ShadowBotPlugin({}, { fetchImpl: cloudFetch.fetchImpl })
-  const usageResult = await usageHooks.auth.usage(async () => ({ access: "fake-browser-token" }))
+  const usageResult = await usageHooks.auth.usage(async () => ({ access: "fake-usage-token-wallets" }))
   assert.deepEqual(usageResult.windows, [
     { name: "RPA积分", used: 0, amount: 100, limit: 100, unit: "积分", display: "100 积分" },
     { name: "其它积分池", used: 0, amount: 5, limit: 5, unit: "积分", display: "5 积分" },
@@ -452,7 +480,7 @@ test("积分接口失败时 usage 仍返回账号资料，窗口为空", async (
     return cloudFetch.fetchImpl(requestUrl, requestInit)
   }
   const usageHooks = await ShadowBotPlugin({}, { fetchImpl })
-  const usageResult = await usageHooks.auth.usage(async () => ({ access: "fake-browser-token" }))
+  const usageResult = await usageHooks.auth.usage(async () => ({ access: "fake-usage-token-failure" }))
   assert.equal(usageResult.user, "baijiu666")
   assert.equal(usageResult.plan, "创业版")
   assert.deepEqual(usageResult.windows, [])

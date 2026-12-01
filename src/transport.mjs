@@ -105,6 +105,11 @@ export function parseChatCompletion(payload, bodyText = "") {
       : null
   const model = String(payload?.model ?? nestedPayload.model ?? "")
   const usage = usageOf(payload?.usage ?? nestedPayload.usage)
+  const quota = {
+    used: Number(payload?.usedChatTimes ?? nestedPayload.usedChatTimes) || 0,
+    limit: Number(payload?.chatLimitTimes ?? nestedPayload.chatLimitTimes) || 0,
+    available: Number(payload?.availableChatTimes ?? nestedPayload.availableChatTimes) || 0,
+  }
 
   if (choices && choices.length > 0) {
     const choice = choices[0] || {}
@@ -114,6 +119,7 @@ export function parseChatCompletion(payload, bodyText = "") {
       reasoning: typeof message.reasoning_content === "string" ? message.reasoning_content : "",
       finishReason: typeof choice.finish_reason === "string" ? choice.finish_reason : "",
       usage,
+      quota,
       model,
     }
   }
@@ -127,6 +133,7 @@ export function parseChatCompletion(payload, bodyText = "") {
         reasoning: "",
         finishReason: responseStatus === "incomplete" ? "length" : "stop",
         usage,
+        quota,
         model,
       }
     }

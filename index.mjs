@@ -124,6 +124,36 @@ async function tokenFromAuth(getAuth) {
   return resolveShadowBotToken(auth)
 }
 
+const CHAT_QUOTA_TTL_MS = 12 * 60 * 60 * 1000
+const CHAT_QUOTA_CACHE_LIMIT = 32
+const chatQuotaCache = new Map()
+
+function chatQuotaKeyOf(token) {
+  return crypto.createHash("sha256").update(String(token || "")).digest("hex")
+}
+
+function recordChatQuota(token, completion) {
+  const quota = completion?.quota
+  if (!quota || quota.limit <= 0) return
+  const cacheKey = chatQuotaKeyOf(token)
+  chatQuotaCache.delete(cacheKey)
+  chatQuotaCache.set(cacheKey, { ...quota, recordedAt: Date.now() })
+  while (chatQuotaCache.size > CHAT_QUOTA_CACHE_LIMIT) {
+    chatQuotaCache.delete(chatQuotaCache.keys().next().value)
+  }
+}
+
+function cachedChatQuota(token) {
+  const cacheKey = chatQuotaKeyOf(token)
+  const cached = chatQuotaCache.get(cacheKey)
+  if (!cached) return null
+  if (Date.now() - cached.recordedAt > CHAT_QUOTA_TTL_MS) {
+    chatQuotaCache.delete(cacheKey)
+    return null
+  }
+  return cached
+}
+
 export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
   const fetchImpl = typeof options.fetchImpl === "function" ? options.fetchImpl : fetch
   const browserLoginImpl = typeof options.browserLoginImpl === "function" ? options.browserLoginImpl : browserLogin
@@ -135,7 +165,8 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
   async function verifyCloudToken(token, signal) {
     const verificationTransport = createTransport({ baseURL: SHADOWBOT_BASE_URL, fetchImpl })
     try {
-      await verificationTransport.chat({ model: DEFAULT_MODEL_ID, input: BROWSER_VERIFICATION_INPUT, token, signal })
+      const completion = await verificationTransport.chat({ model: DEFAULT_MODEL_ID, input: BROWSER_VERIFICATION_INPUT, token, signal })
+      recordChatQuota(token, completion)
       return { ok: true }
     } catch (error) {
       if (error instanceof ShadowBotCloudError && error.status === 401) {
@@ -358,6 +389,19 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
               display: `${walletRecord.points} 积分`,
             }))
           : []
+        const chatQuota = cachedChatQuota(tokenState.token)
+        if (chatQuota) {
+          const usedPercent =
+            chatQuota.limit > 0 ? Math.round((chatQuota.used / chatQuota.limit) * 10000) / 100 : 0
+          usageWindows.push({
+            name: "AI对话次数",
+            used: usedPercent,
+            amount: chatQuota.used,
+            limit: chatQuota.limit,
+            unit: "次",
+            display: `剩余 ${chatQuota.available} 次`,
+          })
+        }
         if (!profile.accountId) return { error: "读不到 ShadowBot 账号资料", signIn: "kept", windows: usageWindows }
         return {
           plan: profile.plan,
@@ -407,6 +451,7 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
                 token: tokenState.token,
                 signal: init?.signal,
               })
+              recordChatQuota(tokenState.token, completion)
               if (parsedBody.stream !== true) return Response.json(completionPayload(modelId, completion))
               return new Response(streamPayload(modelId, completion), {
                 headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache" },
