@@ -19,7 +19,7 @@ const ICON =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEQAAABKCAYAAAACGfLCAAAACXBIWXMAAAsTAAALEwEAmpwYAAAE9GlUWHRYTUw6Y29tLmFkb2JlLnhtcAAAAAAAPD94cGFja2V0IGJlZ2luPSLvu78iIGlkPSJXNU0wTXBDZWhpSHpyZVN6TlRjemtjOWQiPz4gPHg6eG1wbWV0YSB4bWxuczp4PSJhZG9iZTpuczptZXRhLyIgeDp4bXB0az0iQWRvYmUgWE1QIENvcmUgNy4yLWMwMDAgNzkuMWI2NWE3OWI0LCAyMDIyLzA2LzEzLTIyOjAxOjAxICAgICAgICAiPiA8cmRmOlJERiB4bWxuczpyZGY9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkvMDIvMjItcmRmLXN5bnRheC1ucyMiPiA8cmRmOkRlc2NyaXB0aW9uIHJkZjphYm91dD0iIiB4bWxuczp4bXA9Imh0dHA6Ly9ucy5hZG9iZS5jb20veGFwLzEuMC8iIHhtbG5zOmRjPSJodHRwOi8vcHVybC5vcmcvZGMvZWxlbWVudHMvMS4xLyIgeG1sbnM6cGhvdG9zaG9wPSJodHRwOi8vbnMuYWRvYmUuY29tL3Bob3Rvc2hvcC8xLjAvIiB4bWxuczp4bXBNTT0iaHR0cDovL25zLmFkb2JlLmNvbS94YXAvMS4wL21tLyIgeG1sbnM6c3RFdnQ9Imh0dHA6Ly9ucy5hZG9iZS5jb20veGFwLzEuMC9zVHlwZS9SZXNvdXJjZUV2ZW50IyIgeG1wOkNyZWF0b3JUb29sPSJBZG9iZSBQaG90b3Nob3AgMjMuNSAoTWFjaW50b3NoKSIgeG1wOkNyZWF0ZURhdGU9IjIwMjUtMDctMTFUMTk6MTQ6NTYrMDg6MDAiIHhtcDpNb2RpZnlEYXRlPSIyMDI2LTAxLTEzVDIwOjIzOjE2KzA4OjAwIiB4bXA6TWV0YWRhdGFEYXRlPSIyMDI2LTAxLTEzVDIwOjIzOjE2KzA4OjAwIiBkYzpmb3JtYXQ9ImltYWdlL3BuZyIgcGhvdG9zaG9wOkNvbG9yTW9kZT0iMyIgeG1wTU06SW5zdGFuY2VJRD0ieG1wLmlpZDpjMzVkMGU5Yy1jYjE5LTQxYjMtOGE2Yi05NGE1OTkxY2I0MmIiIHhtcE1NOkRvY3VtZW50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"
 
 const DEFAULT_MODEL_ID = "deepseek-v4.1-flash"
-const MAX_CONCURRENCY = 1
+const MAX_CONCURRENCY = 5
 const BROWSER_VERIFICATION_INPUT = "只回复OK"
 
 function requestPathname(requestInput) {
@@ -155,6 +155,7 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
   const browserLoginOptions = options.browserLoginOptions || {}
   const localImportOptions = options.localImportOptions || {}
   const consoleLoginUrl = browserLoginOptions.url || SHADOWBOT_CONSOLE_LOGIN_URL
+  const probeChatQuota = options.chatQuotaProbe !== false
 
   async function verifyCloudToken(token, signal) {
     const verificationTransport = createTransport({ baseURL: SHADOWBOT_BASE_URL, fetchImpl })
@@ -336,9 +337,26 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
         const tokenState = await tokenFromAuth(getAuth)
         if (!tokenState.ok) return { error: tokenState.error.message, signIn: "kept", windows: [] }
         const usageSignal = usageOptions?.signal
-        const [profile, walletPoints] = await Promise.all([
+        const chatQuotaPromise = (async () => {
+          let chatQuota = cachedChatQuota(tokenState.token)
+          if (!chatQuota && probeChatQuota) {
+            try {
+              const completion = await createTransport({ baseURL: SHADOWBOT_BASE_URL, fetchImpl }).chat({
+                model: DEFAULT_MODEL_ID,
+                input: BROWSER_VERIFICATION_INPUT,
+                token: tokenState.token,
+                signal: usageSignal,
+              })
+              recordChatQuota(tokenState.token, completion)
+              chatQuota = cachedChatQuota(tokenState.token)
+            } catch {}
+          }
+          return chatQuota
+        })()
+        const [profile, walletPoints, chatQuota] = await Promise.all([
           accountProfileOf(tokenState.token, usageSignal),
           fetchWalletPoints(tokenState.token, { fetchImpl, signal: usageSignal }),
+          chatQuotaPromise,
         ])
         const usageWindows = Array.isArray(walletPoints)
           ? walletPoints.map((walletRecord) => ({
@@ -350,7 +368,6 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
               display: `${walletRecord.points} 积分`,
             }))
           : []
-        const chatQuota = cachedChatQuota(tokenState.token)
         if (chatQuota) {
           const usedPercent =
             chatQuota.limit > 0 ? Math.round((chatQuota.used / chatQuota.limit) * 10000) / 100 : 0
