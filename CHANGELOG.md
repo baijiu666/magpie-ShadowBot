@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.1 — 2026-12-01
+
+- 新增 `src/account-info.mjs`：用 token 调 `GET /api/v1/user/info/rich`，返回 `accountId`、`name`、`uuid`、`phone`、`plan`、`expiresAt`、`remainDays`；失败返回空资料。
+- 浏览器登录、从本机导入、粘贴平台 token 登录成功后都查账号资料，账号名用 `data.name`；查不到时分别回退 `ShadowBot` 或本机标签。
+- 从本机导入与粘贴平台 token 改为 `oauth` 类型；粘贴方式用 `prompts` 收集 token，`authorize(inputs)` 返回流程，`callback` 校验 token 后返回成功。删除环境变量登录方式，`SHADOWBOT_ACCESS_TOKEN` 仍作为 loader 兜底。
+- 新增 `auth.usage`：`plan`、`user`、`until` 来自账号资料接口，`Startup Edition` 显示为「创业版」；「增值服务积分」窗口来自 `POST /api/v1/trade/wallet/page`，优先取 `ai-power` 池，找不到时汇总点数。两个查询复用同一个 token，积分查询失败时为 `windows: []`。
+- provider 显示名改为「影刀 ShadowBot」；插件图标换成官方 PNG 的 data URI，`package.json` 与 `index.mjs` 两处一致。
+- 测试与 `tools/check.mjs` 同步：断言 provider 名称、图标、三条 oauth 登录方式、账号名与 usage；测试使用假 fetch，不访问网络。
+
 ## 0.4.0 — 2026-12-01
 
 - 四个模型改为直连云端对话接口：`gpt-` 前缀走 `POST /api/rpa-ai/v1/chat/responses`，`deepseek-v4.1-flash` 与 `glm-5.3-flash` 走 `POST /api/rpa-ai/v1/chat/completions`。

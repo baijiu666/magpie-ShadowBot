@@ -12,7 +12,7 @@ test("模型表就是 ShadowBot 云端内置的四个模型", () => {
     EXPECTED_MODEL_IDS,
   )
   assert.equal(PROVIDER, "shadowbot")
-  assert.equal(PROVIDER_NAME, "ShadowBot")
+  assert.equal(PROVIDER_NAME, "影刀 ShadowBot")
   assert.equal(SHADOWBOT_BASE_URL, "https://api.winrobot360.com")
 })
 

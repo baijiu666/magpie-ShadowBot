@@ -1,6 +1,6 @@
-# magpie-ShadowBot
+# 影刀 ShadowBot
 
-把 ShadowBot（影刀 RPA）云端内置的四个模型接进 magpie。聊天直连 `https://api.winrobot360.com`，不需要 ShadowBot 桌面端，不需要 OpenCode，不访问本机 42500。
+把影刀 ShadowBot 云端内置的四个模型接进 magpie。聊天直连 `https://api.winrobot360.com`，不需要 ShadowBot 桌面端，不需要 OpenCode，不访问本机 42500。
 
 ## 工作方式
 
@@ -18,9 +18,20 @@
 
 ShadowBot 云端在服务端保留固定系统提示词。插件无法删除或修改这段提示词。
 
+## 账号
+
+登录成功后，插件用同一个 token 调 `GET /api/v1/user/info/rich` 读取账号资料。magpie 账号卡片显示 `data.name`（例如 `baijiu666`）。
+
+- `data.gradeName` 是套餐名。`Startup Edition` 显示为「创业版」，其它值原样显示。
+- `data.expiredTime` 是套餐到期时间。
+- `data.remainDays` 是剩余天数。
+- 账号资料接口读不到时，登录仍然成功，账号名回退成 `ShadowBot`。
+
+额度卡片由 `auth.usage` 提供。`plan`、`user`、`until` 来自账号资料接口；「增值服务积分」窗口来自 `POST /api/v1/trade/wallet/page`（请求体 `{"page":1,"size":50}`），优先取 `product === "ai-power"` 的池，找不到时汇总所有 `pointQuotaDOList[].pointQuota`。资料与积分用同一个 token 查询，不重复登录。积分接口失败时只显示账号资料，`windows` 为空。读不到资料时返回错误文本，不让宿主崩溃。
+
 ## 登录
 
-插件提供四条入口。前三条是主要入口，环境变量入口是可选的兜底。
+插件提供三条入口，全部是 oauth 类型。
 
 ### 浏览器登录
 
@@ -42,23 +53,19 @@ ShadowBot 云端在服务端保留固定系统提示词。插件无法删除或�
 2. 桌面端没开或没有 token 时，读 CEF 缓存 `%LOCALAPPDATA%\ShadowBot\cef_main\cache\Local Storage\leveldb` 里的 `ACCESS_TOKEN` / `accessToken`。
 3. 再读桌面端日志 `%LOCALAPPDATA%\ShadowBot\log\*.log` 里的 `current token:[...]`。
 
-多个来源出现不同的 token 时全部导入，按 token 去重。桌面端没开、也没有任何本机 token 时，提示「先启动并登录 ShadowBot 桌面端」或改用浏览器登录。
+多个来源出现不同的 token 时全部导入，按 token 去重；每个 token 都查一次账号资料，账号名取 `data.name`，查不到时用本机标签。桌面端没开、也没有任何本机 token 时，提示「先启动并登录 ShadowBot 桌面端」或改用浏览器登录。
 
 本机导入只读文件与本地账号接口，不修改 ShadowBot 的安装、数据或网络设置。
 
 ### 粘贴平台 token
 
-在插件里粘贴 ShadowBot 平台 token。支持纯 token、带 `Bearer ` 前缀、`token=xxx` 等写法；magpie 原样保存，请求时作为 Bearer token。
+在登录方式里选「粘贴平台 token」，粘贴 ShadowBot 平台 token。支持纯 token、带 `Bearer ` 前缀、`token=xxx` 等写法。插件先用 `deepseek-v4.1-flash` 校验一次，再查账号资料，成功后账号名显示 `data.name`。
 
-### 环境变量
+## 多账号
 
-设置 `SHADOWBOT_ACCESS_TOKEN` 后点「读取环境变量」。没设置时明确返回失败。
+`auth.import` 支持一次导入多个账号：多行粘贴的 token（每行一个，兼容 `Bearer ` 前缀与 `token=` 等写法）与本机找到的所有 token 合并返回，按 token 去重，每条都尝试用账号资料接口取账号名，取不到时用本机标签或序号。
 
-### 多账号
-
-`auth.import` 支持一次导入多个账号：多行粘贴的 token（每行一个，兼容 `Bearer ` 前缀与 `token=` 等写法）与本机找到的所有 token 合并返回，按 token 去重，每条带账号标签或序号。
-
-没有可用凭据时，对话请求返回 `401 sign_in_required`，不发网络请求。
+没有可用凭据时，对话请求返回 `401 sign_in_required`，不发网络请求。`SHADOWBOT_ACCESS_TOKEN` 仍可作为 loader 的兜底凭据，但不再是界面上的登录方式。
 
 ## 环境要求
 
@@ -113,6 +120,8 @@ node tools/check.mjs
 2. 桌面端账号接口的完整响应结构：当前按 `Data.loggedIn` 与 `Data.AccessToken` 处理，兼容大小写与 `data` 包裹。
 3. `completions` 响应只有 `requestCost` / `completionCost` 时的用量换算。
 4. 云端流式协议：现在先取完整结果，再聚合成 SSE。
+5. 账号资料接口的其它套餐名映射：目前只确认 `Startup Edition` 对应「创业版」，其它值原样显示。
+6. `data.expiredTime` 是 `2027-01-01 23:59:59` 形式的本地时间；宿主如何展示这个字符串尚未实测。
 
 ## License
 

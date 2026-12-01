@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 
 import { ShadowBotPlugin } from "../index.mjs"
+import { SHADOWBOT_ACCOUNT_INFO_PATH, SHADOWBOT_WALLET_PAGE_PATH } from "../src/account-info.mjs"
 import { SHADOWBOT_CONSOLE_LOGIN_URL } from "../src/browser-login.mjs"
 import { SHADOWBOT_TOKEN_ENV } from "../src/credential.mjs"
 import {
@@ -13,6 +14,14 @@ import {
 const OFFLINE_LOCAL_IMPORT = { fetchImpl: null, levelDbDirectories: [], logDirectories: [] }
 
 const hooks = await ShadowBotPlugin({}, { localImportOptions: OFFLINE_LOCAL_IMPORT })
+
+const ACCOUNT_NAMES = new Map([
+  ["fake-browser-token", "baijiu666"],
+  ["fake-verify-token", "baijiu666"],
+  ["fake-desktop-token", "baijiu666"],
+  ["fake-paste-token-2", "baijiu666"],
+  ["fake-imported-token", "baijiu666"],
+])
 
 function jsonResponse(payload, status = 200) {
   return new Response(JSON.stringify(payload), {
@@ -53,6 +62,62 @@ function responsesPayload(model = "gpt-6-luna") {
   }
 }
 
+function accountInfoResponse(token) {
+  const accountName = ACCOUNT_NAMES.get(token)
+  if (!accountName) return jsonResponse({ error: "账号不存在" }, 404)
+  return jsonResponse({
+    data: {
+      name: accountName,
+      uuid: `uuid-${accountName}`,
+      phone: "13800000000",
+      gradeName: "Startup Edition",
+      expiredTime: "2027-01-01 23:59:59",
+      remainDays: 396,
+    },
+  })
+}
+
+function walletPayload(walletRecords = defaultWalletRecords()) {
+  return { data: walletRecords }
+}
+
+function defaultWalletRecords() {
+  return [
+    {
+      walletName: "RPA积分池",
+      product: "rpa",
+      walletType: 1,
+      balanceQuota: 100,
+      usableQuota: 100,
+      totalPointQuota: 100,
+      pointQuotaDOList: [{ pointQuota: 100 }],
+    },
+    {
+      walletName: "AP积分池",
+      product: "ai-power",
+      walletType: 1,
+      balanceQuota: 100,
+      usableQuota: 100,
+      totalPointQuota: 100,
+      pointQuotaDOList: [{ pointQuota: 100 }],
+    },
+  ]
+}
+
+function createCloudFetch(completion = completionsPayload(), wallet = walletPayload()) {
+  const calls = []
+  const fetchImpl = async (requestUrl, requestInit) => {
+    calls.push({ requestUrl, requestInit })
+    if (String(requestUrl).endsWith(SHADOWBOT_ACCOUNT_INFO_PATH)) {
+      const authorization = new Headers(requestInit?.headers).get("authorization") || ""
+      return accountInfoResponse(authorization.replace(/^Bearer\s+/u, ""))
+    }
+    if (String(requestUrl).endsWith(SHADOWBOT_WALLET_PAGE_PATH)) return jsonResponse(wallet)
+    return jsonResponse(completion)
+  }
+  return { calls, fetchImpl }
+}
+
 function createRecorder(payload, status = 200) {
   const calls = []
   return {
@@ -88,7 +153,7 @@ test("config 注册云端 provider 与静态模型表；已有配置不覆盖", 
   const providerConfig = {}
   await hooks.config(providerConfig)
   const providerDeclaration = providerConfig.provider.shadowbot
-  assert.equal(providerDeclaration.name, "ShadowBot")
+  assert.equal(providerDeclaration.name, "影刀 ShadowBot")
   assert.equal(providerDeclaration.npm, "@ai-sdk/openai-compatible")
   assert.equal(providerDeclaration.api, SHADOWBOT_BASE_URL)
   assert.equal(Object.keys(providerDeclaration.models).length, 4)
@@ -102,29 +167,31 @@ test("config 注册云端 provider 与静态模型表；已有配置不覆盖", 
   assert.deepEqual(Object.keys(customConfig.provider.shadowbot.models), ["custom"])
 })
 
-test("auth 提供浏览器登录、从本机导入、粘贴 token 与环境变量四个入口", () => {
+test("auth 提供浏览器登录、从本机导入、粘贴 token 三个 oauth 入口", () => {
   assert.equal(hooks.auth.provider, "shadowbot")
-  assert.match(hooks.auth.icon, /^data:image\//u)
+  assert.match(hooks.auth.icon, /^data:image\/png;base64,/u)
   assert.equal(hooks.auth.maxConcurrency, 1)
   assert.deepEqual(
     hooks.auth.methods.map((methodEntry) => methodEntry.type),
-    ["oauth", "api", "api", "api"],
+    ["oauth", "oauth", "oauth"],
   )
-  assert.equal(typeof hooks.auth.methods[0].authorize, "function")
+  assert.equal(hooks.auth.methods.length, 3)
   assert.equal(hooks.auth.methods[0].label, "浏览器登录")
+  assert.equal(typeof hooks.auth.methods[0].authorize, "function")
   assert.equal(hooks.auth.methods[1].label, "从本机导入")
-  assert.equal(hooks.auth.methods[1].keyless, true)
   assert.equal(typeof hooks.auth.methods[1].authorize, "function")
   assert.equal(hooks.auth.methods[2].label, "粘贴平台 token")
-  assert.match(hooks.auth.methods[2].placeholder, /token/u)
-  assert.equal(hooks.auth.methods[3].keyless, true)
-  assert.match(hooks.auth.methods[3].label, new RegExp(SHADOWBOT_TOKEN_ENV, "u"))
+  assert.equal(typeof hooks.auth.methods[2].authorize, "function")
+  assert.deepEqual(hooks.auth.methods[2].prompts.map((promptEntry) => promptEntry.key), ["token"])
   assert.equal(typeof hooks.auth.import, "function")
+  assert.equal(typeof hooks.auth.usage, "function")
 })
 
-test("浏览器登录返回 oauth 描述，回调把登录结果交给宿主", async () => {
+test("浏览器登录返回 oauth 描述，回调把带账号名的结果交给宿主", async () => {
   const receivedOptions = []
+  const cloudFetch = createCloudFetch()
   const browserHooks = await ShadowBotPlugin({}, {
+    fetchImpl: cloudFetch.fetchImpl,
     browserLoginImpl: async (loginOptions) => {
       receivedOptions.push(loginOptions)
       assert.equal(typeof loginOptions.verifyToken, "function")
@@ -151,14 +218,36 @@ test("浏览器登录返回 oauth 描述，回调把登录结果交给宿主", a
   assert.equal(loginResult.key, "fake-browser-token")
   assert.equal(loginResult.access, "fake-browser-token")
   assert.equal(loginResult.expires, 0)
+  assert.equal(loginResult.accountId, "baijiu666")
+  assert.equal(loginResult.metadata.plan, "创业版")
+  assert.equal(loginResult.metadata.expiresAt, "2027-01-01 23:59:59")
+  assert.equal(loginResult.metadata.remainDays, 396)
   assert.equal(receivedOptions.length, 1)
 })
 
+test("浏览器登录查不到账号资料时回退 ShadowBot，不伪造账号名", async () => {
+  const browserHooks = await ShadowBotPlugin({}, {
+    fetchImpl: createCloudFetch().fetchImpl,
+    browserLoginImpl: async () => ({
+      type: "success",
+      access: "fake-unknown-token",
+      key: "fake-unknown-token",
+      expires: 0,
+      accountId: "浏览器登录",
+    }),
+  })
+  const loginDescriptor = await browserHooks.auth.methods[0].authorize()
+  const loginResult = await loginDescriptor.callback()
+  assert.equal(loginResult.type, "success")
+  assert.equal(loginResult.accountId, "ShadowBot")
+  assert.equal(loginResult.metadata.plan, "")
+})
+
 test("浏览器登录用 deepseek-v4.1-flash 发最小请求校验 token", async () => {
-  const recorder = createRecorder(completionsPayload())
+  const cloudFetch = createCloudFetch()
   let verificationResult = null
   const browserHooks = await ShadowBotPlugin({}, {
-    fetchImpl: recorder.fetchImpl,
+    fetchImpl: cloudFetch.fetchImpl,
     browserLoginImpl: async ({ verifyToken }) => {
       verificationResult = await verifyToken("fake-verify-token")
       return { type: "success", access: "fake-verify-token", key: "fake-verify-token", expires: 0 }
@@ -169,9 +258,8 @@ test("浏览器登录用 deepseek-v4.1-flash 发最小请求校验 token", async
   await loginDescriptor.callback()
 
   assert.deepEqual(verificationResult, { ok: true })
-  assert.equal(recorder.calls.length, 1)
-  assert.equal(recorder.calls[0].requestUrl, `${SHADOWBOT_BASE_URL}${SHADOWBOT_CHAT_COMPLETIONS_PATH}`)
-  const verificationBody = JSON.parse(recorder.calls[0].requestInit.body)
+  assert.equal(cloudFetch.calls[0].requestUrl, `${SHADOWBOT_BASE_URL}${SHADOWBOT_CHAT_COMPLETIONS_PATH}`)
+  const verificationBody = JSON.parse(cloudFetch.calls[0].requestInit.body)
   assert.equal(verificationBody.model, "deepseek-v4.1-flash")
   assert.deepEqual(verificationBody.messages, [{ role: "user", content: "只回复OK" }])
 })
@@ -186,8 +274,9 @@ test("浏览器登录失败时回调返回结构化失败，不伪造成功", as
   assert.match(loginResult.error, /没有找到 Chromium 内核浏览器/u)
 })
 
-test("从本机导入：桌面端已登录时返回 token、账号标签与全部账号", async () => {
+test("从本机导入：桌面端已登录时返回账号名、套餐与全部账号", async () => {
   const localHooks = await ShadowBotPlugin({}, {
+    fetchImpl: createCloudFetch().fetchImpl,
     localImportImpl: async () => ({
       ok: true,
       credentials: [
@@ -196,21 +285,26 @@ test("从本机导入：桌面端已登录时返回 token、账号标签与全�
       ],
     }),
   })
-  const importResult = await localHooks.auth.methods[1].authorize()
+  const importFlow = await localHooks.auth.methods[1].authorize()
+  assert.equal(importFlow.opened, true)
+  assert.equal(typeof importFlow.callback, "function")
+  const importResult = await importFlow.callback()
   assert.equal(importResult.type, "success")
   assert.equal(importResult.key, "fake-desktop-token")
   assert.equal(importResult.access, "fake-desktop-token")
   assert.equal(importResult.expires, 0)
-  assert.equal(importResult.accountId, "测试账号")
-  assert.deepEqual(importResult.metadata, { source: "desktop" })
+  assert.equal(importResult.accountId, "baijiu666")
+  assert.equal(importResult.metadata.source, "desktop")
+  assert.equal(importResult.metadata.plan, "创业版")
   assert.deepEqual(importResult.accounts, [
-    { key: "fake-desktop-token", accountId: "测试账号" },
+    { key: "fake-desktop-token", accountId: "baijiu666" },
     { key: "fake-cached-token", accountId: "本机缓存" },
   ])
 })
 
 test("从本机导入：桌面端未打开时明确提示改用浏览器登录", async () => {
   const localHooks = await ShadowBotPlugin({}, {
+    fetchImpl: createCloudFetch().fetchImpl,
     localImportOptions: {
       fetchImpl: async () => {
         throw new TypeError("connect ECONNREFUSED")
@@ -219,7 +313,8 @@ test("从本机导入：桌面端未打开时明确提示改用浏览器登录",
       logDirectories: [],
     },
   })
-  const importResult = await localHooks.auth.methods[1].authorize()
+  const importFlow = await localHooks.auth.methods[1].authorize()
+  const importResult = await importFlow.callback()
   assert.equal(importResult.type, "failed")
   assert.match(importResult.error, /先启动并登录 ShadowBot/u)
   assert.match(importResult.error, /浏览器登录/u)
@@ -232,13 +327,48 @@ test("从本机导入：实现抛异常时也返回结构化失败", async () =>
       throw new Error("读取本机登录态失败")
     },
   })
-  const importResult = await localHooks.auth.methods[1].authorize()
+  const importFlow = await localHooks.auth.methods[1].authorize()
+  const importResult = await importFlow.callback()
   assert.equal(importResult.type, "failed")
   assert.match(importResult.error, /读取本机登录态失败/u)
 })
 
+test("粘贴平台 token 走 oauth 流程，校验后返回账号名", async () => {
+  const cloudFetch = createCloudFetch()
+  const pasteHooks = await ShadowBotPlugin({}, { fetchImpl: cloudFetch.fetchImpl })
+  const pasteFlow = await pasteHooks.auth.methods[2].authorize({ token: "  Bearer fake-verify-token  " })
+  assert.equal(pasteFlow.opened, true)
+  assert.equal(typeof pasteFlow.callback, "function")
+  const pasteResult = await pasteFlow.callback()
+  assert.equal(pasteResult.type, "success")
+  assert.equal(pasteResult.key, "fake-verify-token")
+  assert.equal(pasteResult.access, "fake-verify-token")
+  assert.equal(pasteResult.expires, 0)
+  assert.equal(pasteResult.accountId, "baijiu666")
+  assert.equal(pasteResult.metadata.source, "paste")
+  assert.equal(cloudFetch.calls[0].requestUrl, `${SHADOWBOT_BASE_URL}${SHADOWBOT_CHAT_COMPLETIONS_PATH}`)
+})
+
+test("粘贴的 token 校验失败或为空时不返回成功", async () => {
+  const failingFetch = async (requestUrl) => {
+    if (String(requestUrl).endsWith(SHADOWBOT_ACCOUNT_INFO_PATH)) return accountInfoResponse("fake-browser-token")
+    return jsonResponse({ error: { message: "token 无效" } }, 401)
+  }
+  const pasteHooks = await ShadowBotPlugin({}, { fetchImpl: failingFetch })
+  const invalidFlow = await pasteHooks.auth.methods[2].authorize({ token: "fake-invalid-token" })
+  const invalidResult = await invalidFlow.callback()
+  assert.equal(invalidResult.type, "failed")
+  assert.equal(invalidResult.key, undefined)
+
+  const emptyFlow = await pasteHooks.auth.methods[2].authorize({})
+  const emptyResult = await emptyFlow.callback()
+  assert.equal(emptyResult.type, "failed")
+  assert.equal(emptyResult.key, undefined)
+})
+
 test("auth.import 解析多行粘贴的 token 并合并本机账号，按 token 去重", async () => {
   const localHooks = await ShadowBotPlugin({}, {
+    fetchImpl: createCloudFetch().fetchImpl,
     localImportImpl: async () => ({
       ok: true,
       credentials: [
@@ -255,8 +385,9 @@ test("auth.import 解析多行粘贴的 token 并合并本机账号，按 token 
     "fake-local-token-3",
   ])
   assert.equal(importResults[0].accountId, "粘贴 token 1")
-  assert.equal(importResults[1].accountId, "粘贴 token 2")
+  assert.equal(importResults[1].accountId, "baijiu666")
   assert.equal(importResults[2].accountId, "本机缓存")
+  assert.equal(importResults[1].metadata.plan, "创业版")
 })
 
 test("auth.import 没有任何来源时返回失败与提示，而不是空成功", async () => {
@@ -266,19 +397,89 @@ test("auth.import 没有任何来源时返回失败与提示，而不是空成�
   assert.match(importResults[0].error, /先启动并登录 ShadowBot/u)
 })
 
-test("环境变量登录方式没配 token 时明确失败，配了就返回 key", async () => {
-  await withoutTokenEnvironment(async () => {
-    const missing = await hooks.auth.methods[3].authorize()
-    assert.equal(missing.type, "failed")
-    assert.match(missing.error, /SHADOWBOT_ACCESS_TOKEN/u)
-    assert.match(missing.error, /浏览器登录/u)
-    assert.equal(missing.access, undefined)
+test("auth.methods 不再提供 api 类型与环境变量登录", () => {
+  assert.equal(hooks.auth.methods.some((methodEntry) => methodEntry.type === "api"), false)
+  assert.equal(
+    hooks.auth.methods.some((methodEntry) => String(methodEntry.label || "").includes(SHADOWBOT_TOKEN_ENV)),
+    false,
+  )
+})
 
+test("usage 用同一个 token 查账号资料与积分，返回账号名、套餐与增值服务积分", async () => {
+  const cloudFetch = createCloudFetch()
+  const usageHooks = await ShadowBotPlugin({}, { fetchImpl: cloudFetch.fetchImpl })
+  const usageResult = await usageHooks.auth.usage(async () => ({ access: "fake-browser-token" }))
+  assert.equal(usageResult.user, "baijiu666")
+  assert.equal(usageResult.plan, "创业版")
+  assert.equal(usageResult.until, "2027-01-01 23:59:59")
+  assert.equal(usageResult.renew, "off")
+  assert.equal(usageResult.signIn, "kept")
+  assert.deepEqual(usageResult.windows, [
+    { name: "增值服务积分", used: 0, amount: 100, limit: 100, unit: "积分", display: "100 积分" },
+  ])
+
+  const requestUrls = cloudFetch.calls.map((recordedCall) => String(recordedCall.requestUrl))
+  assert.equal(requestUrls.length, 2)
+  assert.ok(requestUrls.some((requestUrl) => requestUrl.endsWith(SHADOWBOT_ACCOUNT_INFO_PATH)))
+  assert.ok(requestUrls.some((requestUrl) => requestUrl.endsWith(SHADOWBOT_WALLET_PAGE_PATH)))
+  for (const recordedCall of cloudFetch.calls) {
+    assert.equal(recordedCall.requestInit.headers.get("authorization"), "Bearer fake-browser-token")
+  }
+  const walletCall = cloudFetch.calls.find((recordedCall) =>
+    String(recordedCall.requestUrl).endsWith(SHADOWBOT_WALLET_PAGE_PATH),
+  )
+  assert.deepEqual(JSON.parse(walletCall.requestInit.body), { page: 1, size: 50 })
+})
+
+test("usage 找不到 ai-power 池时汇总所有点数额度", async () => {
+  const cloudFetch = createCloudFetch(completionsPayload(), walletPayload([
+    { walletName: "RPA积分池", product: "rpa", pointQuotaDOList: [{ pointQuota: 40 }, { pointQuota: 60 }] },
+    { walletName: "其它积分池", product: "other", pointQuotaDOList: [{ pointQuota: 5 }] },
+  ]))
+  const usageHooks = await ShadowBotPlugin({}, { fetchImpl: cloudFetch.fetchImpl })
+  const usageResult = await usageHooks.auth.usage(async () => ({ access: "fake-browser-token" }))
+  assert.deepEqual(usageResult.windows, [
+    { name: "增值服务积分", used: 0, amount: 105, limit: 105, unit: "积分", display: "105 积分" },
+  ])
+})
+
+test("积分接口失败时 usage 仍返回账号资料，窗口为空", async () => {
+  const cloudFetch = createCloudFetch()
+  const fetchImpl = async (requestUrl, requestInit) => {
+    if (String(requestUrl).endsWith(SHADOWBOT_WALLET_PAGE_PATH)) return jsonResponse({ error: "积分接口不可用" }, 500)
+    return cloudFetch.fetchImpl(requestUrl, requestInit)
+  }
+  const usageHooks = await ShadowBotPlugin({}, { fetchImpl })
+  const usageResult = await usageHooks.auth.usage(async () => ({ access: "fake-browser-token" }))
+  assert.equal(usageResult.user, "baijiu666")
+  assert.equal(usageResult.plan, "创业版")
+  assert.deepEqual(usageResult.windows, [])
+})
+
+test("usage 读不到账号资料时返回 error，不让宿主崩溃", async () => {
+  await withoutTokenEnvironment(async () => {
+    const usageHooks = await ShadowBotPlugin({}, { fetchImpl: createCloudFetch().fetchImpl })
+    const missingUsage = await usageHooks.auth.usage(async () => undefined)
+    assert.match(missingUsage.error, /SHADOWBOT_ACCESS_TOKEN/u)
+    assert.deepEqual(missingUsage.windows, [])
+
+    const offlineUsage = await usageHooks.auth.usage(async () => ({ access: "fake-unknown-token" }))
+    assert.match(offlineUsage.error, /账号资料/u)
+  })
+})
+
+test("loader 仍把 SHADOWBOT_ACCESS_TOKEN 当兜底凭据", async () => {
+  await withoutTokenEnvironment(async () => {
     process.env[SHADOWBOT_TOKEN_ENV] = "env-token-value"
-    const success = await hooks.auth.methods[3].authorize()
-    assert.equal(success.type, "success")
-    assert.equal(success.key, "env-token-value")
-    assert.equal(success.accountId, SHADOWBOT_TOKEN_ENV)
+    const cloudFetch = createCloudFetch()
+    const envHooks = await ShadowBotPlugin({}, { fetchImpl: cloudFetch.fetchImpl })
+    const loader = await envHooks.auth.loader(async () => undefined)
+    const response = await loader.fetch("https://placeholder.invalid/v1/chat/completions", {
+      method: "POST",
+      body: JSON.stringify({ model: "deepseek-v4.1-flash", messages: [{ role: "user", content: "你好" }] }),
+    })
+    assert.equal(response.status, 200)
+    assert.equal(cloudFetch.calls[0].requestInit.headers.get("authorization"), "Bearer env-token-value")
   })
 })
 
@@ -490,17 +691,20 @@ test("HTTP 200 但 success 为 false 时 loader 返回 502 并保留 msg", async
 })
 
 test("从本机导入的 token 与浏览器登录的 token 都能直接用于云端对话", async () => {
-  const recorder = createRecorder(completionsPayload())
+  const cloudFetch = createCloudFetch()
   const localHooks = await ShadowBotPlugin({}, {
-    fetchImpl: recorder.fetchImpl,
+    fetchImpl: cloudFetch.fetchImpl,
     localImportOptions: {
-      fetchImpl: async () => jsonResponse({ Data: { loggedIn: true, AccessToken: "fake-imported-token", DisplayName: "导入账号" } }),
+      fetchImpl: async () =>
+        jsonResponse({ Data: { loggedIn: true, AccessToken: "fake-imported-token", DisplayName: "导入账号" } }),
       levelDbDirectories: [],
       logDirectories: [],
     },
   })
-  const importResult = await localHooks.auth.methods[1].authorize()
+  const importFlow = await localHooks.auth.methods[1].authorize()
+  const importResult = await importFlow.callback()
   assert.equal(importResult.type, "success")
+  assert.equal(importResult.accountId, "baijiu666")
 
   const loader = await localHooks.auth.loader(async () => ({ key: importResult.key }))
   const response = await loader.fetch("https://placeholder.invalid/v1/chat/completions", {
@@ -508,8 +712,8 @@ test("从本机导入的 token 与浏览器登录的 token 都能直接用于云
     body: JSON.stringify({ model: "deepseek-v4.1-flash", messages: [{ role: "user", content: "你好" }] }),
   })
   assert.equal(response.status, 200)
-  assert.equal(recorder.calls[0].requestUrl, `${SHADOWBOT_BASE_URL}${SHADOWBOT_CHAT_COMPLETIONS_PATH}`)
-  assert.equal(recorder.calls[0].requestInit.headers.get("authorization"), "Bearer fake-imported-token")
+  const chatCall = cloudFetch.calls.find((recordedCall) => String(recordedCall.requestUrl).endsWith(SHADOWBOT_CHAT_COMPLETIONS_PATH))
+  assert.equal(chatCall.requestInit.headers.get("authorization"), "Bearer fake-imported-token")
 })
 
 test("provider.models 返回静态目录", async () => {

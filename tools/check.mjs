@@ -43,9 +43,47 @@ const { SHADOWBOT_CONSOLE_LOGIN_URL, SHADOWBOT_TOKEN_STORAGE_KEYS } = await impo
   pathToFileURL(repositoryPath("src/browser-login.mjs")).href
 )
 const { LOCAL_IMPORT_HINT } = await import(pathToFileURL(repositoryPath("src/local-import.mjs")).href)
+const { SHADOWBOT_ACCOUNT_INFO_PATH, SHADOWBOT_WALLET_PAGE_PATH } = await import(
+  pathToFileURL(repositoryPath("src/account-info.mjs")).href
+)
 const { SHADOWBOT_BASE_URL, SHADOWBOT_CHAT_COMPLETIONS_PATH, SHADOWBOT_CHAT_RESPONSES_PATH, SHADOWBOT_ROLE_CODE, chatPathForModel } = await import(
   pathToFileURL(repositoryPath("src/transport.mjs")).href
 )
+
+const CHECK_ACCOUNT_PROFILE = {
+  data: {
+    name: "baijiu666",
+    uuid: "check-uuid",
+    phone: "13800000000",
+    gradeName: "Startup Edition",
+    expiredTime: "2027-01-01 23:59:59",
+    remainDays: 396,
+  },
+}
+const CHECK_COMPLETION_PAYLOAD = {
+  model: "deepseek-v4.1-flash",
+  choices: [{ message: { role: "assistant", content: "OK" }, finish_reason: "stop" }],
+}
+const CHECK_WALLET_PAYLOAD = {
+  data: [
+    { walletName: "RPA积分池", product: "rpa", totalPointQuota: 100, pointQuotaDOList: [{ pointQuota: 100 }] },
+    { walletName: "AP积分池", product: "ai-power", totalPointQuota: 100, pointQuotaDOList: [{ pointQuota: 100 }] },
+  ],
+}
+
+function createCheckFetch(accountInfoCalls = [], walletCalls = []) {
+  return async (requestUrl, requestInit) => {
+    if (String(requestUrl).endsWith(SHADOWBOT_ACCOUNT_INFO_PATH)) {
+      accountInfoCalls.push({ requestUrl, requestInit })
+      return Response.json(CHECK_ACCOUNT_PROFILE)
+    }
+    if (String(requestUrl).endsWith(SHADOWBOT_WALLET_PAGE_PATH)) {
+      walletCalls.push({ requestUrl, requestInit })
+      return Response.json(CHECK_WALLET_PAYLOAD)
+    }
+    return Response.json(CHECK_COMPLETION_PAYLOAD)
+  }
+}
 
 const packageManifest = JSON.parse(readRepositoryFile("package.json"))
 
@@ -58,8 +96,10 @@ const packageManifest = JSON.parse(readRepositoryFile("package.json"))
   if (packageManifest.exports !== "./index.mjs") manifestProblems.push("exports 必须是 ./index.mjs")
   if (packageManifest.license !== "MIT") manifestProblems.push("license 必须是 MIT")
   if (!packageManifest.engines?.node) manifestProblems.push("缺 engines.node")
-  if (packageManifest.magpie?.name !== "ShadowBot") manifestProblems.push("magpie.name 必须是 ShadowBot")
-  if (!packageManifest.magpie?.icon?.startsWith("data:image/")) manifestProblems.push("magpie.icon 必须是 data:image/ 开头的图标")
+  if (packageManifest.magpie?.name !== "影刀 ShadowBot") manifestProblems.push("magpie.name 必须是 影刀 ShadowBot")
+  if (!packageManifest.magpie?.icon?.startsWith("data:image/png;base64,")) {
+    manifestProblems.push("magpie.icon 必须是官方 PNG 的 data URI")
+  }
   if (!Number.isInteger(packageManifest.magpie?.maxConcurrency) || packageManifest.magpie.maxConcurrency <= 0) {
     manifestProblems.push("magpie.maxConcurrency 必须是正整数")
   }
@@ -97,8 +137,15 @@ let pluginFactory = null
     if (!pluginHooks.auth) hookProblems.push("缺 auth 钩子")
     if (pluginHooks.auth?.provider !== "shadowbot") hookProblems.push("auth.provider 必须是 shadowbot")
     if (typeof pluginHooks.auth?.loader !== "function") hookProblems.push("缺 auth.loader")
-    if (!Array.isArray(pluginHooks.auth?.methods) || pluginHooks.auth.methods.length !== 4) {
-      hookProblems.push("auth.methods 必须是浏览器登录、从本机导入、粘贴 token、环境变量四条")
+    if (!Array.isArray(pluginHooks.auth?.methods) || pluginHooks.auth.methods.length !== 3) {
+      hookProblems.push("auth.methods 必须是浏览器登录、从本机导入、粘贴 token 三条")
+    }
+    if (Array.isArray(pluginHooks.auth?.methods) && pluginHooks.auth.methods.some((methodEntry) => methodEntry.type !== "oauth")) {
+      hookProblems.push("auth.methods 必须全部是 oauth 类型")
+    }
+    if (typeof pluginHooks.auth?.usage !== "function") hookProblems.push("缺 auth.usage")
+    if (!pluginHooks.auth?.icon?.startsWith("data:image/png;base64,")) {
+      hookProblems.push("auth.icon 必须是官方 PNG 的 data URI")
     }
     if (typeof pluginHooks.auth?.import !== "function") hookProblems.push("缺 auth.import 多账号导入")
     if (pluginHooks.provider?.id !== "shadowbot") hookProblems.push("provider.id 必须是 shadowbot")
@@ -120,7 +167,7 @@ if (pluginHooks) {
     checkFailed("config 没有注册 provider.shadowbot")
   } else {
     const declarationProblems = []
-    if (providerDeclaration.name !== "ShadowBot") declarationProblems.push("provider 显示名必须是 ShadowBot")
+    if (providerDeclaration.name !== "影刀 ShadowBot") declarationProblems.push("provider 显示名必须是 影刀 ShadowBot")
     if (providerDeclaration.npm !== "@ai-sdk/openai-compatible") declarationProblems.push("provider npm 必须是 @ai-sdk/openai-compatible")
     if (providerDeclaration.api !== SHADOWBOT_BASE_URL) declarationProblems.push("provider.api 必须指向 ShadowBot 云端基址")
     const modelIds = Object.keys(providerDeclaration.models || {})
@@ -149,48 +196,33 @@ if (pluginHooks) {
   }
 
   {
-    const [browserMethod, localMethod, pasteMethod, environmentMethod] = pluginHooks.auth.methods
+    const [browserMethod, localMethod, pasteMethod] = pluginHooks.auth.methods
     const loginProblems = []
     if (browserMethod?.type !== "oauth") loginProblems.push("浏览器登录必须是 oauth 类型")
     if (browserMethod?.label !== "浏览器登录") loginProblems.push("第一条应是浏览器登录")
     if (typeof browserMethod?.authorize !== "function") loginProblems.push("浏览器登录缺 authorize")
-    if (localMethod?.type !== "api" || localMethod?.keyless !== true) loginProblems.push("从本机导入必须是 api + keyless")
+    if (localMethod?.type !== "oauth") loginProblems.push("从本机导入必须是 oauth 类型")
     if (localMethod?.label !== "从本机导入") loginProblems.push("第二条应是从本机导入")
     if (typeof localMethod?.authorize !== "function") loginProblems.push("从本机导入缺 authorize")
-    if (pasteMethod?.type !== "api") loginProblems.push("粘贴 token 方式必须是 api")
+    if (pasteMethod?.type !== "oauth") loginProblems.push("粘贴 token 方式必须是 oauth")
     if (!pasteMethod?.label?.includes("token")) loginProblems.push("第三条应是粘贴平台 token")
-    if (typeof pasteMethod?.placeholder !== "string" || !pasteMethod.placeholder.trim()) {
-      loginProblems.push("粘贴 token 方式缺 placeholder")
+    if (!Array.isArray(pasteMethod?.prompts) || pasteMethod.prompts.length === 0) {
+      loginProblems.push("粘贴 token 方式必须有 prompts")
     }
-    if (environmentMethod?.type !== "api" || environmentMethod?.keyless !== true) {
-      loginProblems.push("环境变量方式必须是 api + keyless")
+    if (typeof pasteMethod?.authorize !== "function") loginProblems.push("粘贴 token 方式缺 authorize")
+    if (pluginHooks.auth.methods.some((methodEntry) => methodEntry.type === "api")) {
+      loginProblems.push("auth.methods 不能再用 api 类型")
     }
-    if (typeof environmentMethod?.authorize !== "function") {
-      loginProblems.push("环境变量方式缺 authorize")
-    } else {
-      const savedToken = process.env[SHADOWBOT_TOKEN_ENV]
-      try {
-        delete process.env[SHADOWBOT_TOKEN_ENV]
-        const missingResult = await environmentMethod.authorize()
-        if (missingResult.type !== "failed" || !String(missingResult.error || "").includes(SHADOWBOT_TOKEN_ENV)) {
-          loginProblems.push("没有环境变量时必须明确失败并点名 SHADOWBOT_ACCESS_TOKEN")
-        }
-        process.env[SHADOWBOT_TOKEN_ENV] = "check-token-value"
-        const successResult = await environmentMethod.authorize()
-        if (successResult.type !== "success" || successResult.key !== "check-token-value") {
-          loginProblems.push("有环境变量时必须返回结构化成功与 token")
-        }
-      } finally {
-        if (savedToken === undefined) delete process.env[SHADOWBOT_TOKEN_ENV]
-        else process.env[SHADOWBOT_TOKEN_ENV] = savedToken
-      }
+    if (pluginHooks.auth.methods.some((methodEntry) => String(methodEntry.label || "").includes(SHADOWBOT_TOKEN_ENV))) {
+      loginProblems.push("环境变量不能作为登录方式")
     }
     if (loginProblems.length) loginProblems.forEach(checkFailed)
-    else checkPassed("auth.methods 覆盖浏览器登录、从本机导入、粘贴 token 与环境变量")
+    else checkPassed("auth.methods 覆盖浏览器登录、从本机导入与粘贴 token，全部是 oauth")
   }
 
   if (pluginFactory) {
     const oauthProbe = await pluginFactory({}, {
+      fetchImpl: createCheckFetch(),
       browserLoginImpl: async () => ({ type: "success", access: "check-browser-token", key: "check-browser-token", expires: 0, accountId: "浏览器登录" }),
     })
     const oauthProblems = []
@@ -205,16 +237,26 @@ if (pluginHooks) {
     if (oauthCallbackResult?.type !== "success" || oauthCallbackResult?.access !== "check-browser-token") {
       oauthProblems.push("浏览器登录 callback 必须把成功结果交回宿主")
     }
+    if (oauthCallbackResult?.accountId !== "baijiu666") oauthProblems.push("浏览器登录成功后账号名必须是 baijiu666")
+    if (oauthCallbackResult?.expires !== 0 || oauthCallbackResult?.key !== "check-browser-token") {
+      oauthProblems.push("浏览器登录成功结果必须带 key 与 expires: 0")
+    }
+    if (oauthCallbackResult?.metadata?.plan !== "创业版") oauthProblems.push("浏览器登录成功结果必须带套餐名")
     if (oauthProblems.length) oauthProblems.forEach(checkFailed)
-    else checkPassed("浏览器登录返回 oauth 描述，callback 交回结构化结果")
+    else checkPassed("浏览器登录返回 oauth 描述，callback 交回带账号名的结构化结果")
   }
 
   if (pluginFactory) {
     const localProbe = await pluginFactory({}, {
+      fetchImpl: createCheckFetch(),
       localImportOptions: { fetchImpl: null, levelDbDirectories: [], logDirectories: [] },
     })
     const localProblems = []
-    const localFailure = await localProbe.auth.methods[1].authorize()
+    const localFlow = await localProbe.auth.methods[1].authorize()
+    if (localFlow?.opened !== true || typeof localFlow?.callback !== "function") {
+      localProblems.push("从本机导入必须是 oauth 流程并带 callback")
+    }
+    const localFailure = (await localFlow?.callback?.()) || { type: "failed", error: "" }
     if (localFailure.type !== "failed") localProblems.push("没有本机登录态时必须返回 failed")
     if (!String(localFailure.error || "").includes("先启动并登录 ShadowBot")) {
       localProblems.push("本机导入失败必须提示先启动并登录 ShadowBot")
@@ -225,6 +267,7 @@ if (pluginHooks) {
     if (Object.hasOwn(localFailure, "key")) localProblems.push("失败结果不能带 token")
 
     const loggedInProbe = await pluginFactory({}, {
+      fetchImpl: createCheckFetch(),
       localImportOptions: {
         fetchImpl: async () =>
           Response.json({ Data: { loggedIn: true, AccessToken: "check-import-token", DisplayName: "检查账号" } }),
@@ -232,11 +275,13 @@ if (pluginHooks) {
         logDirectories: [],
       },
     })
-    const localSuccess = await loggedInProbe.auth.methods[1].authorize()
+    const loggedInFlow = await loggedInProbe.auth.methods[1].authorize()
+    const localSuccess = (await loggedInFlow?.callback?.()) || { type: "failed", error: "" }
     if (localSuccess.type !== "success" || localSuccess.access !== "check-import-token") {
       localProblems.push("桌面端已登录时必须返回结构化成功与 token")
     }
-    if (localSuccess.accountId !== "检查账号") localProblems.push("本机导入应带上账号标签")
+    if (localSuccess.accountId !== "baijiu666") localProblems.push("本机导入成功后的账号名必须来自账号资料接口")
+    if (localSuccess.metadata?.source !== "desktop") localProblems.push("本机导入应保留凭据来源")
 
     const importResults = await localProbe.auth.import("check-import-token-a\nBearer check-import-token-b")
     if (!Array.isArray(importResults) || importResults.length !== 2) {
@@ -254,6 +299,73 @@ if (pluginHooks) {
 
     if (localProblems.length) localProblems.forEach(checkFailed)
     else checkPassed("本机导入与多账号 import 返回结构化结果，不伪造成功")
+  }
+
+  if (pluginFactory) {
+    const pasteProbe = await pluginFactory({}, { fetchImpl: createCheckFetch() })
+    const pasteMethod = pasteProbe.auth.methods[2]
+    const pasteProblems = []
+    if (!Array.isArray(pasteMethod.prompts) || pasteMethod.prompts[0]?.key !== "token") {
+      pasteProblems.push("粘贴 token 方式必须用 prompts 收集 token")
+    }
+    const pasteFlow = await pasteMethod.authorize({ token: "check-paste-token" })
+    if (pasteFlow?.opened !== true || typeof pasteFlow?.callback !== "function") {
+      pasteProblems.push("粘贴 token 必须返回 oauth 流程与 callback")
+    }
+    const pasteResult = (await pasteFlow?.callback?.()) || { type: "failed", error: "" }
+    if (pasteResult?.type !== "success" || pasteResult?.access !== "check-paste-token") {
+      pasteProblems.push("粘贴 token 校验通过后必须返回结构化成功")
+    }
+    if (pasteResult?.accountId !== "baijiu666") pasteProblems.push("粘贴 token 成功后账号名必须来自账号资料接口")
+    const emptyFlow = await pasteMethod.authorize({})
+    const emptyResult = await emptyFlow.callback()
+    if (emptyResult?.type !== "failed") pasteProblems.push("没有粘贴 token 时必须返回失败")
+    if (pasteProblems.length) pasteProblems.forEach(checkFailed)
+    else checkPassed("粘贴 token 走 oauth 流程，校验后交回账号名")
+  }
+
+  if (pluginFactory) {
+    const accountInfoCalls = []
+    const walletCalls = []
+    const usageProbe = await pluginFactory({}, { fetchImpl: createCheckFetch(accountInfoCalls, walletCalls) })
+    const usageProblems = []
+    if (typeof usageProbe.auth.usage !== "function") usageProblems.push("auth 缺 usage")
+    const usageResult = await usageProbe.auth.usage(async () => ({ access: "check-usage-token" }))
+    if (usageResult.user !== "baijiu666") usageProblems.push("usage.user 必须是账号资料里的 name")
+    if (usageResult.plan !== "创业版") usageProblems.push("usage.plan 必须把 Startup Edition 映射成 创业版")
+    if (usageResult.until !== "2027-01-01 23:59:59") usageProblems.push("usage.until 必须是账号到期时间")
+    if (!Array.isArray(usageResult.windows)) usageProblems.push("usage.windows 必须是数组")
+    if (accountInfoCalls.length !== 1 || !String(accountInfoCalls[0].requestUrl).endsWith(SHADOWBOT_ACCOUNT_INFO_PATH)) {
+      usageProblems.push("usage 必须调用账号资料接口 /api/v1/user/info/rich")
+    }
+    if (walletCalls.length !== 1 || !String(walletCalls[0].requestUrl).endsWith(SHADOWBOT_WALLET_PAGE_PATH)) {
+      usageProblems.push("usage 必须调用积分接口 /api/v1/trade/wallet/page")
+    } else {
+      const walletBody = JSON.parse(walletCalls[0].requestInit.body)
+      if (walletBody.page !== 1 || walletBody.size !== 50) usageProblems.push("积分接口请求体必须是 {page:1,size:50}")
+    }
+    const serviceWindow = usageResult.windows?.find((windowEntry) => windowEntry.name === "增值服务积分")
+    if (!serviceWindow) {
+      usageProblems.push("usage.windows 必须有增值服务积分窗口")
+    } else {
+      if (serviceWindow.amount !== 100 || serviceWindow.limit !== 100) {
+        usageProblems.push("增值服务积分窗口必须用 ai-power 池的总积分")
+      }
+      if (serviceWindow.unit !== "积分" || serviceWindow.display !== "100 积分") {
+        usageProblems.push("增值服务积分窗口必须带单位与显示文本")
+      }
+    }
+    const savedToken = process.env[SHADOWBOT_TOKEN_ENV]
+    try {
+      delete process.env[SHADOWBOT_TOKEN_ENV]
+      const missingUsage = await usageProbe.auth.usage(async () => undefined)
+      if (!missingUsage.error) usageProblems.push("没有 token 时 usage 必须返回 error")
+    } finally {
+      if (savedToken === undefined) delete process.env[SHADOWBOT_TOKEN_ENV]
+      else process.env[SHADOWBOT_TOKEN_ENV] = savedToken
+    }
+    if (usageProblems.length) usageProblems.forEach(checkFailed)
+    else checkPassed("auth.usage 从账号资料与积分接口返回账号名、套餐与增值服务积分")
   }
 
   {
@@ -373,7 +485,7 @@ if (pluginHooks) {
 }
 
 {
-  const chatModulePaths = ["index.mjs", "src/credential.mjs", "src/errors.mjs", "src/models.mjs", "src/transport.mjs"]
+  const chatModulePaths = ["index.mjs", "src/account-info.mjs", "src/credential.mjs", "src/errors.mjs", "src/models.mjs", "src/transport.mjs"]
   const chatProblems = []
   for (const modulePath of chatModulePaths) {
     const codeText = readRepositoryFile(modulePath)

@@ -1,7 +1,7 @@
 import { SHADOWBOT_BASE_URL } from "./transport.mjs"
 
 export const PROVIDER = "shadowbot"
-export const PROVIDER_NAME = "ShadowBot"
+export const PROVIDER_NAME = "影刀 ShadowBot"
 export const PROVIDER_SDK = "@ai-sdk/openai-compatible"
 
 export const MODEL_DEFS = Object.freeze([

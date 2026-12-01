@@ -1,15 +1,11 @@
 import crypto from "node:crypto"
 
+import { fetchAccountProfile, fetchWalletPoints } from "./src/account-info.mjs"
 import {
   SHADOWBOT_CONSOLE_LOGIN_URL,
   browserLogin,
 } from "./src/browser-login.mjs"
-import {
-  SHADOWBOT_TOKEN_ENV,
-  SIGN_IN_MESSAGE,
-  resolveShadowBotToken,
-  tokensFromText,
-} from "./src/credential.mjs"
+import { normalizeShadowBotToken, resolveShadowBotToken, tokensFromText } from "./src/credential.mjs"
 import { CODES, jsonError, notImplemented, signInRequired } from "./src/errors.mjs"
 import { LOCAL_IMPORT_HINT, importLocalCredentials } from "./src/local-import.mjs"
 import { MODEL_DEFS, PROVIDER, PROVIDER_NAME, PROVIDER_SDK, modelsForConfig, modelsForProvider } from "./src/models.mjs"
@@ -20,11 +16,17 @@ import {
 } from "./src/transport.mjs"
 
 const ICON =
-  "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImciIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIxIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiMxZjI5MzciLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiM0ZjQ2ZTUiLz48L2xpbmVhckdyYWRpZW50PjwvZGVmcz48cmVjdCB3aWR0aD0iNjQiIGhlaWdodD0iNjQiIHJ4PSIxNCIgZmlsbD0idXJsKCNnKSIvPjxwYXRoIGQ9Ik0zMiAxMnY4IiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iMyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PGNpcmNsZSBjeD0iMzIiIGN5PSIxMSIgcj0iMy41IiBmaWxsPSIjZmZmIi8+PHJlY3QgeD0iMTUiIHk9IjIyIiB3aWR0aD0iMzQiIGhlaWdodD0iMjYiIHJ4PSI5IiBmaWxsPSIjZmZmIiBmaWxsLW9wYWNpdHk9IjAuOTQiLz48Y2lyY2xlIGN4PSIyNSIgY3k9IjM0IiByPSIzLjIiIGZpbGw9IiMzMTJlODEiLz48Y2lyY2xlIGN4PSIzOSIgY3k9IjM0IiByPSIzLjIiIGZpbGw9IiMzMTJlODEiLz48cGF0aCBkPSJNMjYgNDFoMTIiIHN0cm9rZT0iIzMxMmU4MSIgc3Ryb2tlLXdpZHRoPSIyLjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjwvc3ZnPg=="
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEQAAABKCAYAAAACGfLCAAAACXBIWXMAAAsTAAALEwEAmpwYAAAE9GlUWHRYTUw6Y29tLmFkb2JlLnhtcAAAAAAAPD94cGFja2V0IGJlZ2luPSLvu78iIGlkPSJXNU0wTXBDZWhpSHpyZVN6TlRjemtjOWQiPz4gPHg6eG1wbWV0YSB4bWxuczp4PSJhZG9iZTpuczptZXRhLyIgeDp4bXB0az0iQWRvYmUgWE1QIENvcmUgNy4yLWMwMDAgNzkuMWI2NWE3OWI0LCAyMDIyLzA2LzEzLTIyOjAxOjAxICAgICAgICAiPiA8cmRmOlJERiB4bWxuczpyZGY9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkvMDIvMjItcmRmLXN5bnRheC1ucyMiPiA8cmRmOkRlc2NyaXB0aW9uIHJkZjphYm91dD0iIiB4bWxuczp4bXA9Imh0dHA6Ly9ucy5hZG9iZS5jb20veGFwLzEuMC8iIHhtbG5zOmRjPSJodHRwOi8vcHVybC5vcmcvZGMvZWxlbWVudHMvMS4xLyIgeG1sbnM6cGhvdG9zaG9wPSJodHRwOi8vbnMuYWRvYmUuY29tL3Bob3Rvc2hvcC8xLjAvIiB4bWxuczp4bXBNTT0iaHR0cDovL25zLmFkb2JlLmNvbS94YXAvMS4wL21tLyIgeG1sbnM6c3RFdnQ9Imh0dHA6Ly9ucy5hZG9iZS5jb20veGFwLzEuMC9zVHlwZS9SZXNvdXJjZUV2ZW50IyIgeG1wOkNyZWF0b3JUb29sPSJBZG9iZSBQaG90b3Nob3AgMjMuNSAoTWFjaW50b3NoKSIgeG1wOkNyZWF0ZURhdGU9IjIwMjUtMDctMTFUMTk6MTQ6NTYrMDg6MDAiIHhtcDpNb2RpZnlEYXRlPSIyMDI2LTAxLTEzVDIwOjIzOjE2KzA4OjAwIiB4bXA6TWV0YWRhdGFEYXRlPSIyMDI2LTAxLTEzVDIwOjIzOjE2KzA4OjAwIiBkYzpmb3JtYXQ9ImltYWdlL3BuZyIgcGhvdG9zaG9wOkNvbG9yTW9kZT0iMyIgeG1wTU06SW5zdGFuY2VJRD0ieG1wLmlpZDpjMzVkMGU5Yy1jYjE5LTQxYjMtOGE2Yi05NGE1OTkxY2I0MmIiIHhtcE1NOkRvY3VtZW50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"
 
 const DEFAULT_MODEL_ID = "deepseek-v4.1-flash"
 const MAX_CONCURRENCY = 1
 const BROWSER_VERIFICATION_INPUT = "只回复OK"
+const PASTE_TOKEN_PROMPT = {
+  type: "password",
+  key: "token",
+  message: "ShadowBot 平台 token",
+  placeholder: "Authorization 里 Bearer 之后的部分",
+}
 
 function requestPathname(requestInput) {
   const requestUrl =
@@ -130,10 +132,10 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
   const localImportOptions = options.localImportOptions || {}
   const consoleLoginUrl = browserLoginOptions.url || SHADOWBOT_CONSOLE_LOGIN_URL
 
-  async function verifyCloudToken(token) {
+  async function verifyCloudToken(token, signal) {
     const verificationTransport = createTransport({ baseURL: SHADOWBOT_BASE_URL, fetchImpl })
     try {
-      await verificationTransport.chat({ model: DEFAULT_MODEL_ID, input: BROWSER_VERIFICATION_INPUT, token })
+      await verificationTransport.chat({ model: DEFAULT_MODEL_ID, input: BROWSER_VERIFICATION_INPUT, token, signal })
       return { ok: true }
     } catch (error) {
       if (error instanceof ShadowBotCloudError && error.status === 401) {
@@ -143,6 +145,26 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
         return { ok: false, message: `连不上 ShadowBot 云端，无法校验 token：${error.message}` }
       }
       return { ok: false, message: String(error?.message || error) }
+    }
+  }
+
+  async function accountProfileOf(token, signal) {
+    return fetchAccountProfile(token, { fetchImpl, signal })
+  }
+
+  function loginSuccess({ token, profile, fallbackAccountId, metadata }) {
+    return {
+      type: "success",
+      key: token,
+      access: token,
+      expires: 0,
+      accountId: profile.accountId || fallbackAccountId,
+      metadata: {
+        ...metadata,
+        plan: profile.plan,
+        expiresAt: profile.expiresAt,
+        remainDays: profile.remainDays,
+      },
     }
   }
 
@@ -170,7 +192,11 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
         if (callbackSignal?.aborted) loginController.abort()
         else callbackSignal?.addEventListener?.("abort", abortOnSignal, { once: true })
         try {
-          return await loginPromise
+          const loginResult = await loginPromise
+          if (loginResult?.type !== "success") return loginResult
+          const token = String(loginResult.access || loginResult.key || "")
+          const profile = await accountProfileOf(token, callbackSignal)
+          return loginSuccess({ token, profile, fallbackAccountId: "ShadowBot", metadata: { source: "browser" } })
         } finally {
           callbackSignal?.removeEventListener?.("abort", abortOnSignal)
           loginController.abort()
@@ -180,22 +206,66 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
   }
 
   async function authorizeLocalImport() {
-    let imported
-    try {
-      imported = await localImportImpl({ fetchImpl, ...localImportOptions })
-    } catch (error) {
-      return { type: "failed", error: String(error?.message || error) }
-    }
-    const [currentCredential] = Array.isArray(imported?.credentials) ? imported.credentials : []
-    if (!currentCredential) return { type: "failed", error: imported?.error || LOCAL_IMPORT_HINT }
     return {
-      type: "success",
-      key: currentCredential.token,
-      access: currentCredential.token,
-      expires: 0,
-      accountId: currentCredential.label,
-      metadata: { source: currentCredential.source },
-      accounts: imported.credentials.map((credential) => ({ key: credential.token, accountId: credential.label })),
+      url: "",
+      method: "auto",
+      opened: true,
+      instructions: "正在读取本机 ShadowBot 登录态…",
+      async callback(_value, callbackOptions = {}) {
+        const callbackSignal = callbackOptions?.signal
+        let imported
+        try {
+          imported = await localImportImpl({ fetchImpl, ...localImportOptions, signal: callbackSignal })
+        } catch (error) {
+          return { type: "failed", error: String(error?.message || error) }
+        }
+        const credentials = Array.isArray(imported?.credentials) ? imported.credentials : []
+        const [currentCredential] = credentials
+        if (!currentCredential) return { type: "failed", error: imported?.error || LOCAL_IMPORT_HINT }
+
+        const accounts = []
+        let currentProfile = null
+        for (const credential of credentials) {
+          const profile = await accountProfileOf(credential.token, callbackSignal)
+          if (!currentProfile) currentProfile = profile
+          accounts.push({ key: credential.token, accountId: profile.accountId || credential.label })
+        }
+
+        return {
+          ...loginSuccess({
+            token: currentCredential.token,
+            profile: currentProfile,
+            fallbackAccountId: currentCredential.label,
+            metadata: { source: currentCredential.source },
+          }),
+          accounts,
+        }
+      },
+    }
+  }
+
+  function pasteTokenMethod() {
+    return {
+      type: "oauth",
+      label: "粘贴平台 token",
+      prompts: [PASTE_TOKEN_PROMPT],
+      async authorize(inputs) {
+        const token = normalizeShadowBotToken(inputs?.token)
+        return {
+          url: "",
+          method: "auto",
+          opened: true,
+          instructions: "正在校验粘贴的 ShadowBot 平台 token…",
+          async callback(_value, callbackOptions = {}) {
+            const callbackSignal = callbackOptions?.signal
+            if (!token) return { type: "failed", error: "需要先粘贴 ShadowBot 平台 token" }
+            const verification = await verifyCloudToken(token, callbackSignal)
+            if (!verification.ok) return { type: "failed", error: verification.message }
+            const profile = await accountProfileOf(token, callbackSignal)
+            return loginSuccess({ token, profile, fallbackAccountId: "ShadowBot", metadata: { source: "paste" } })
+          },
+        }
+      },
     }
   }
 
@@ -205,20 +275,16 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
     const pastedTokens = tokensFromText(texts)
     for (const [tokenIndex, token] of pastedTokens.entries()) {
       importedTokens.add(token)
-      results.push({
-        type: "success",
-        key: token,
-        access: token,
-        expires: 0,
-        accountId: `粘贴 token ${tokenIndex + 1}`,
-        metadata: { source: "paste" },
-      })
+      const profile = await accountProfileOf(token, signal)
+      results.push(
+        loginSuccess({ token, profile, fallbackAccountId: `粘贴 token ${tokenIndex + 1}`, metadata: { source: "paste" } }),
+      )
     }
 
     let localResult = null
     if (!signal?.aborted) {
       try {
-        localResult = await localImportImpl({ fetchImpl, ...localImportOptions })
+        localResult = await localImportImpl({ fetchImpl, ...localImportOptions, signal })
       } catch {
         localResult = null
       }
@@ -226,14 +292,15 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
     for (const credential of Array.isArray(localResult?.credentials) ? localResult.credentials : []) {
       if (importedTokens.has(credential.token)) continue
       importedTokens.add(credential.token)
-      results.push({
-        type: "success",
-        key: credential.token,
-        access: credential.token,
-        expires: 0,
-        accountId: credential.label,
-        metadata: { source: credential.source },
-      })
+      const profile = await accountProfileOf(credential.token, signal)
+      results.push(
+        loginSuccess({
+          token: credential.token,
+          profile,
+          fallbackAccountId: credential.label,
+          metadata: { source: credential.source },
+        }),
+      )
     }
 
     if (results.length > 0) return results
@@ -264,35 +331,46 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
           authorize: authorizeBrowserLogin,
         },
         {
-          type: "api",
-          keyless: true,
+          type: "oauth",
           label: "从本机导入",
           authorize: authorizeLocalImport,
         },
-        {
-          type: "api",
-          label: "粘贴平台 token",
-          placeholder: "ShadowBot 平台 token（Authorization 里 Bearer 之后的部分）",
-        },
-        {
-          type: "api",
-          keyless: true,
-          label: `读取环境变量 ${SHADOWBOT_TOKEN_ENV}`,
-          async authorize() {
-            const tokenState = resolveShadowBotToken(undefined)
-            if (!tokenState.ok) return { type: "failed", error: tokenState.error.message }
-            return {
-              type: "success",
-              key: tokenState.token,
-              access: tokenState.token,
-              expires: 0,
-              accountId: SHADOWBOT_TOKEN_ENV,
-            }
-          },
-        },
+        pasteTokenMethod(),
       ],
 
       import: importAccounts,
+
+      async usage(getAuth, _provider, usageOptions = {}) {
+        const tokenState = await tokenFromAuth(getAuth)
+        if (!tokenState.ok) return { error: tokenState.error.message, signIn: "kept", windows: [] }
+        const usageSignal = usageOptions?.signal
+        const [profile, walletPoints] = await Promise.all([
+          accountProfileOf(tokenState.token, usageSignal),
+          fetchWalletPoints(tokenState.token, { fetchImpl, signal: usageSignal }),
+        ])
+        const usageWindows =
+          walletPoints === null
+            ? []
+            : [
+                {
+                  name: "增值服务积分",
+                  used: 0,
+                  amount: walletPoints,
+                  limit: walletPoints,
+                  unit: "积分",
+                  display: `${walletPoints} 积分`,
+                },
+              ]
+        if (!profile.accountId) return { error: "读不到 ShadowBot 账号资料", signIn: "kept", windows: usageWindows }
+        return {
+          plan: profile.plan,
+          user: profile.name || profile.accountId,
+          until: profile.expiresAt,
+          renew: "off",
+          signIn: "kept",
+          windows: usageWindows,
+        }
+      },
 
       async loader(getAuth) {
         const transport = createTransport({ baseURL: SHADOWBOT_BASE_URL, fetchImpl })
