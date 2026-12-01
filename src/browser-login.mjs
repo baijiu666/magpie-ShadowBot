@@ -288,6 +288,7 @@ export function createChromiumRuntime({ spawnImpl = spawn, fetchDebug = fetch, e
         "--no-default-browser-check",
         "--disable-features=Translate",
         "--disable-blink-features=AutomationControlled",
+        "--no-proxy-server",
         "--disable-popup-blocking",
         url,
       ]

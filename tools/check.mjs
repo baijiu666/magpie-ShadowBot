@@ -403,6 +403,9 @@ if (pluginHooks) {
   if (!browserLoginSource.includes("--disable-blink-features=AutomationControlled")) {
     profileProblems.push("浏览器启动必须带 --disable-blink-features=AutomationControlled")
   }
+  if (!browserLoginSource.includes("--no-proxy-server")) {
+    profileProblems.push("浏览器登录必须直连，不继承可能失效的系统代理")
+  }
   if (!browserLoginSource.includes("--no-first-run") || !browserLoginSource.includes("--no-default-browser-check")) {
     profileProblems.push("浏览器启动必须保留 --no-first-run 与 --no-default-browser-check")
   }
