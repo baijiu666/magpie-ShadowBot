@@ -1,6 +1,7 @@
 import crypto from "node:crypto"
+import { readFileSync } from "node:fs"
 
-import { fetchAccountProfile, fetchChatQuota } from "./src/account-info.mjs"
+import { fetchAccountProfile, fetchChatQuota, verifyShadowBotToken } from "./src/account-info.mjs"
 import {
   SHADOWBOT_CONSOLE_LOGIN_URL,
   browserLogin,
@@ -8,19 +9,24 @@ import {
 import { resolveShadowBotToken } from "./src/credential.mjs"
 import { CODES, jsonError, notImplemented, signInRequired } from "./src/errors.mjs"
 import { LOCAL_IMPORT_HINT, importLocalCredentials } from "./src/local-import.mjs"
-import { MODEL_DEFS, PROVIDER, PROVIDER_NAME, PROVIDER_SDK, modelsForConfig, modelsForProvider } from "./src/models.mjs"
+import {
+  MODEL_DEFS,
+  PROVIDER,
+  PROVIDER_NAME,
+  PROVIDER_SDK,
+  mergeModelRecord,
+  modelsForCatalog,
+} from "./src/models.mjs"
 import {
   SHADOWBOT_BASE_URL,
   ShadowBotCloudError,
   createTransport,
+  usageOf,
 } from "./src/transport.mjs"
 
-const ICON =
-  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEQAAABKCAYAAAACGfLCAAAACXBIWXMAAAsTAAALEwEAmpwYAAAE9GlUWHRYTUw6Y29tLmFkb2JlLnhtcAAAAAAAPD94cGFja2V0IGJlZ2luPSLvu78iIGlkPSJXNU0wTXBDZWhpSHpyZVN6TlRjemtjOWQiPz4gPHg6eG1wbWV0YSB4bWxuczp4PSJhZG9iZTpuczptZXRhLyIgeDp4bXB0az0iQWRvYmUgWE1QIENvcmUgNy4yLWMwMDAgNzkuMWI2NWE3OWI0LCAyMDIyLzA2LzEzLTIyOjAxOjAxICAgICAgICAiPiA8cmRmOlJERiB4bWxuczpyZGY9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkvMDIvMjItcmRmLXN5bnRheC1ucyMiPiA8cmRmOkRlc2NyaXB0aW9uIHJkZjphYm91dD0iIiB4bWxuczp4bXA9Imh0dHA6Ly9ucy5hZG9iZS5jb20veGFwLzEuMC8iIHhtbG5zOmRjPSJodHRwOi8vcHVybC5vcmcvZGMvZWxlbWVudHMvMS4xLyIgeG1sbnM6cGhvdG9zaG9wPSJodHRwOi8vbnMuYWRvYmUuY29tL3Bob3Rvc2hvcC8xLjAvIiB4bWxuczp4bXBNTT0iaHR0cDovL25zLmFkb2JlLmNvbS94YXAvMS4wL21tLyIgeG1sbnM6c3RFdnQ9Imh0dHA6Ly9ucy5hZG9iZS5jb20veGFwLzEuMC9zVHlwZS9SZXNvdXJjZUV2ZW50IyIgeG1wOkNyZWF0b3JUb29sPSJBZG9iZSBQaG90b3Nob3AgMjMuNSAoTWFjaW50b3NoKSIgeG1wOkNyZWF0ZURhdGU9IjIwMjUtMDctMTFUMTk6MTQ6NTYrMDg6MDAiIHhtcDpNb2RpZnlEYXRlPSIyMDI2LTAxLTEzVDIwOjIzOjE2KzA4OjAwIiB4bXA6TWV0YWRhdGFEYXRlPSIyMDI2LTAxLTEzVDIwOjIzOjE2KzA4OjAwIiBkYzpmb3JtYXQ9ImltYWdlL3BuZyIgcGhvdG9zaG9wOkNvbG9yTW9kZT0iMyIgeG1wTU06SW5zdGFuY2VJRD0ieG1wLmlpZDpjMzVkMGU5Yy1jYjE5LTQxYjMtOGE2Yi05NGE1OTkxY2I0MmIiIHhtcE1NOkRvY3VtZW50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"
+const packageManifest = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"))
 
 const DEFAULT_MODEL_ID = "deepseek-v4.1-flash"
-const MAX_CONCURRENCY = 5
-const BROWSER_VERIFICATION_INPUT = "只回复OK"
 
 function requestPathname(requestInput) {
   const requestUrl =
@@ -38,7 +44,7 @@ function requestPathname(requestInput) {
 }
 
 function modelList() {
-  const catalog = modelsForProvider()
+  const catalog = modelsForCatalog()
   return {
     object: "list",
     data: Object.values(catalog).map((modelRecord) => ({
@@ -49,17 +55,10 @@ function modelList() {
   }
 }
 
-function openAIUsage(usage) {
-  return {
-    prompt_tokens: Number(usage?.prompt_tokens) || 0,
-    completion_tokens: Number(usage?.completion_tokens) || 0,
-    total_tokens: Number(usage?.total_tokens) || 0,
-  }
-}
-
 function completionPayload(modelId, completion) {
   const message = { role: "assistant", content: completion.content }
   if (completion.reasoning) message.reasoning_content = completion.reasoning
+  if (completion.toolCalls?.length) message.tool_calls = completion.toolCalls
   return {
     id: `chatcmpl-${crypto.randomUUID()}`,
     object: "chat.completion",
@@ -69,10 +68,10 @@ function completionPayload(modelId, completion) {
       {
         index: 0,
         message,
-        finish_reason: completion.finishReason || "stop",
+        finish_reason: completion.finishReason || (completion.toolCalls?.length ? "tool_calls" : "stop"),
       },
     ],
-    usage: openAIUsage(completion.usage),
+    usage: usageOf(completion.usage),
   }
 }
 
@@ -81,6 +80,9 @@ function streamPayload(modelId, completion) {
   const created = Math.floor(Date.now() / 1000)
   const delta = { role: "assistant", content: completion.content }
   if (completion.reasoning) delta.reasoning_content = completion.reasoning
+  if (completion.toolCalls?.length) {
+    delta.tool_calls = completion.toolCalls.map((toolCall, toolCallIndex) => ({ index: toolCallIndex, ...toolCall }))
+  }
   const firstChunk = {
     id: messageId,
     object: "chat.completion.chunk",
@@ -93,16 +95,37 @@ function streamPayload(modelId, completion) {
     object: "chat.completion.chunk",
     created,
     model: completion.model || modelId,
-    choices: [{ index: 0, delta: {}, finish_reason: completion.finishReason || "stop" }],
-    usage: openAIUsage(completion.usage),
+    choices: [
+      {
+        index: 0,
+        delta: {},
+        finish_reason: completion.finishReason || (completion.toolCalls?.length ? "tool_calls" : "stop"),
+      },
+    ],
+    usage: usageOf(completion.usage),
   }
   return `data: ${JSON.stringify(firstChunk)}\n\ndata: ${JSON.stringify(finalChunk)}\n\ndata: [DONE]\n\n`
 }
 
 function errorResponse(error) {
   if (error instanceof ShadowBotCloudError) {
-    if (error.status === 401) return signInRequired(error.message)
-    if (error.status === 400) return jsonError(400, error.message, CODES.invalidRequest)
+    if (error.code === CODES.signInRequired || error.status === 401 || error.status === 403) {
+      return signInRequired(error.message)
+    }
+    if (error.code === CODES.invalidRequest) return jsonError(400, error.message, CODES.invalidRequest)
+    if (error.code === CODES.modelNotFound) {
+      return jsonError(404, error.message, CODES.modelNotFound, "model_not_found")
+    }
+    if (error.status === 429) {
+      return jsonError(
+        429,
+        error.message,
+        CODES.upstreamError,
+        undefined,
+        error.retryAfter ? { "retry-after": error.retryAfter } : {},
+      )
+    }
+    if (error.status === 0 || error.status >= 500) return jsonError(503, error.message, CODES.upstreamError)
     return jsonError(502, error.message, CODES.upstreamError)
   }
   return jsonError(502, String(error?.message || error), CODES.upstreamError)
@@ -123,6 +146,52 @@ function refreshLabelOf(refreshAt) {
   return match ? `${match[1]} ${match[2]}` : ""
 }
 
+function numericFieldOf(value) {
+  if (value === undefined || value === null || value === "") return undefined
+  const numericValue = Number(value)
+  return Number.isFinite(numericValue) ? numericValue : undefined
+}
+
+function maxTokensOf(body) {
+  for (const fieldValue of [body.max_tokens, body.max_completion_tokens, body.max_output_tokens]) {
+    const numericValue = numericFieldOf(fieldValue)
+    if (numericValue !== undefined) return numericValue
+  }
+  return undefined
+}
+
+function reasoningEffortOf(body) {
+  const effort = body.reasoning_effort ?? body.reasoningEffort ?? body.reasoning?.effort
+  return typeof effort === "string" && effort.trim() ? effort.trim() : undefined
+}
+
+function providerConfigModels(userModels) {
+  const mergedModels = {}
+  const defaultModels = modelsForCatalog()
+  const userModelById = new Map()
+  if (Array.isArray(userModels)) {
+    const defaultModelIds = Object.keys(defaultModels)
+    userModels.forEach((userModel, modelIndex) => {
+      if (!userModel || typeof userModel !== "object") return
+      const modelId = userModel.id || defaultModelIds[modelIndex]
+      if (modelId) userModelById.set(modelId, userModel)
+    })
+  } else if (userModels && typeof userModels === "object") {
+    for (const [modelId, userModel] of Object.entries(userModels)) {
+      if (userModel && typeof userModel === "object") userModelById.set(modelId, userModel)
+    }
+  }
+  for (const [modelId, defaultModel] of Object.entries(defaultModels)) {
+    const userModel = userModelById.get(modelId)
+    mergedModels[modelId] =
+      userModel && typeof userModel === "object" ? mergeModelRecord(defaultModel, userModel, modelId) : defaultModel
+  }
+  for (const [modelId, userModel] of userModelById) {
+    if (!mergedModels[modelId]) mergedModels[modelId] = { ...userModel, id: userModel.id || modelId }
+  }
+  return mergedModels
+}
+
 export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
   const fetchImpl = typeof options.fetchImpl === "function" ? options.fetchImpl : fetch
   const browserLoginImpl = typeof options.browserLoginImpl === "function" ? options.browserLoginImpl : browserLogin
@@ -131,20 +200,9 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
   const localImportOptions = options.localImportOptions || {}
   const consoleLoginUrl = browserLoginOptions.url || SHADOWBOT_CONSOLE_LOGIN_URL
 
-  async function verifyCloudToken(token, signal) {
-    const verificationTransport = createTransport({ baseURL: SHADOWBOT_BASE_URL, fetchImpl })
-    try {
-      const completion = await verificationTransport.chat({ model: DEFAULT_MODEL_ID, input: BROWSER_VERIFICATION_INPUT, token, signal })
-      return { ok: true }
-    } catch (error) {
-      if (error instanceof ShadowBotCloudError && error.status === 401) {
-        return { ok: false, message: "这个 token 无效或已过期，请在登录页重新登录后再试" }
-      }
-      if (error instanceof ShadowBotCloudError && error.code === CODES.upstreamUnavailable) {
-        return { ok: false, message: `连不上 ShadowBot 云端，无法校验 token：${error.message}` }
-      }
-      return { ok: false, message: String(error?.message || error) }
-    }
+  async function verifyCloudToken(token, verificationOptions) {
+    const verificationSignal = verificationOptions?.signal ?? verificationOptions
+    return verifyShadowBotToken(token, { fetchImpl, signal: verificationSignal })
   }
 
   async function accountProfileOf(token, signal) {
@@ -167,11 +225,9 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
   }
 
   function startBrowserLogin(signal) {
-    const loginPromise = Promise.resolve()
+    return Promise.resolve()
       .then(() => browserLoginImpl({ ...browserLoginOptions, signal, verifyToken: verifyCloudToken }))
       .catch((error) => ({ type: "failed", error: String(error?.message || error) }))
-    loginPromise.catch(() => {})
-    return loginPromise
   }
 
   async function authorizeBrowserLogin() {
@@ -182,7 +238,7 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
       method: "auto",
       opened: true,
       instructions:
-        "已打开 ShadowBot 控制台登录页：在窗口里手动登录，插件会自动读取 token 并用云端接口校验一次，不需要复制任何内容。",
+        "已打开 ShadowBot 控制台登录页：在窗口里手动登录，插件会自动读取 token 并用账号资料接口校验一次，不需要复制任何内容。",
       close: () => loginController.abort(),
       async callback(_value, callbackOptions = {}) {
         const callbackSignal = callbackOptions?.signal
@@ -192,8 +248,14 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
         try {
           const loginResult = await loginPromise
           if (loginResult?.type !== "success") return loginResult
-          const token = String(loginResult.access || loginResult.key || "")
-          const profile = await accountProfileOf(token, callbackSignal)
+          const token = String(loginResult.access || "")
+          const profileResult = await accountProfileOf(token, callbackSignal)
+          if (!profileResult.ok && profileResult.reason === "auth") {
+            return { type: "failed", error: "浏览器里的 ShadowBot 登录态已失效，请重新登录" }
+          }
+          const profile = profileResult.ok
+            ? profileResult.profile
+            : { accountId: "", plan: "", expiresAt: "", remainDays: 0 }
           return loginSuccess({ token, profile, fallbackAccountId: "ShadowBot", metadata: { source: "browser" } })
         } finally {
           callbackSignal?.removeEventListener?.("abort", abortOnSignal)
@@ -218,52 +280,64 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
           return { type: "failed", error: String(error?.message || error) }
         }
         const credentials = Array.isArray(imported?.credentials) ? imported.credentials : []
-        const validCredentials = []
-        for (const credential of credentials) {
-          const profile = await accountProfileOf(credential.token, callbackSignal)
-          if (profile.accountId) validCredentials.push({ credential, profile })
+        if (imported?.ok === false && credentials.length === 0) {
+          return { type: "failed", error: imported.error || LOCAL_IMPORT_HINT }
         }
-        if (!validCredentials.length) {
-          return { type: "failed", error: "本机 ShadowBot 登录态已过期，请改用「浏览器登录」" }
+        const validCredentials = []
+        let sawNetworkFailure = false
+        for (const credential of credentials) {
+          const profileResult = await accountProfileOf(credential.token, callbackSignal)
+          if (!profileResult.ok && profileResult.reason !== "auth") sawNetworkFailure = true
+          if (profileResult.ok && profileResult.profile.accountId) {
+            validCredentials.push({ credential, profile: profileResult.profile })
+          }
+        }
+        if (validCredentials.length === 0) {
+          return {
+            type: "failed",
+            error: sawNetworkFailure
+              ? "连不上 ShadowBot 云端，无法校验本机 token，请检查网络后重试"
+              : "本机 ShadowBot 登录态已过期，请改用「浏览器登录」",
+          }
         }
         const [current] = validCredentials
-        const accounts = validCredentials.map(({ credential, profile }) => ({
-          key: credential.token,
-          accountId: profile.accountId || credential.label,
-        }))
-        return {
-          ...loginSuccess({
-            token: current.credential.token,
-            profile: current.profile,
-            fallbackAccountId: current.credential.label,
-            metadata: { source: current.credential.source },
-          }),
-          accounts,
-        }
+        return loginSuccess({
+          token: current.credential.token,
+          profile: current.profile,
+          fallbackAccountId: current.credential.label,
+          metadata: { source: current.credential.source },
+        })
       },
     }
   }
 
   async function importAccounts(_texts, { signal } = {}) {
+    if (signal?.aborted) return [{ type: "failed", error: "已取消" }]
     const results = []
     const importedTokens = new Set()
     let localResult = null
-    if (!signal?.aborted) {
-      try {
-        localResult = await localImportImpl({ fetchImpl, ...localImportOptions, signal })
-      } catch {
-        localResult = null
-      }
+    try {
+      localResult = await localImportImpl({ fetchImpl, ...localImportOptions, signal })
+    } catch {
+      if (signal?.aborted) return [{ type: "failed", error: "已取消" }]
+      localResult = null
     }
     for (const credential of Array.isArray(localResult?.credentials) ? localResult.credentials : []) {
+      if (signal?.aborted) return [{ type: "failed", error: "已取消" }]
       if (importedTokens.has(credential.token)) continue
-      const profile = await accountProfileOf(credential.token, signal)
-      if (!profile.accountId) continue
+      let profileResult
+      try {
+        profileResult = await accountProfileOf(credential.token, signal)
+      } catch {
+        if (signal?.aborted) return [{ type: "failed", error: "已取消" }]
+        continue
+      }
+      if (!profileResult.ok || !profileResult.profile.accountId) continue
       importedTokens.add(credential.token)
       results.push(
         loginSuccess({
           token: credential.token,
-          profile,
+          profile: profileResult.profile,
           fallbackAccountId: credential.label,
           metadata: { source: credential.source },
         }),
@@ -278,18 +352,23 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
   return {
     async config(providerConfig) {
       providerConfig.provider ??= {}
-      providerConfig.provider[PROVIDER] ??= {
-        name: PROVIDER_NAME,
-        npm: PROVIDER_SDK,
-        api: SHADOWBOT_BASE_URL,
-        models: modelsForConfig(),
+      const existingProvider =
+        providerConfig.provider[PROVIDER] && typeof providerConfig.provider[PROVIDER] === "object"
+          ? providerConfig.provider[PROVIDER]
+          : {}
+      providerConfig.provider[PROVIDER] = {
+        ...existingProvider,
+        name: existingProvider.name || PROVIDER_NAME,
+        npm: existingProvider.npm || PROVIDER_SDK,
+        api: existingProvider.api || SHADOWBOT_BASE_URL,
+        models: providerConfigModels(existingProvider.models),
       }
     },
 
     auth: {
       provider: PROVIDER,
-      icon: ICON,
-      maxConcurrency: MAX_CONCURRENCY,
+      icon: packageManifest.magpie?.icon,
+      maxConcurrency: packageManifest.magpie?.maxConcurrency,
 
       methods: [
         {
@@ -310,19 +389,19 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
         const tokenState = await tokenFromAuth(getAuth)
         if (!tokenState.ok) return { error: tokenState.error.message, signIn: "kept", windows: [] }
         const usageSignal = usageOptions?.signal
-        const [profile, copilotQuota, magicQuota] = await Promise.all([
+        const [profileResult, copilotResult, magicResult] = await Promise.all([
           accountProfileOf(tokenState.token, usageSignal),
           fetchChatQuota(tokenState.token, { fetchImpl, signal: usageSignal, roleCode: "copilot" }),
           fetchChatQuota(tokenState.token, { fetchImpl, signal: usageSignal, roleCode: "magic-block" }),
         ])
         const usageWindows = []
-        for (const [windowName, quotaRecord] of [
-          ["AI对话次数", copilotQuota],
-          ["影刀指令次数", magicQuota],
+        for (const [windowName, quotaResult] of [
+          ["AI对话次数", copilotResult],
+          ["影刀指令次数", magicResult],
         ]) {
-          if (!quotaRecord) continue
-          const usedPercent =
-            quotaRecord.limit > 0 ? Math.round((quotaRecord.used / quotaRecord.limit) * 10000) / 100 : 0
+          if (!quotaResult.ok) continue
+          const quotaRecord = quotaResult.quota
+          const usedPercent = Math.round((quotaRecord.used / quotaRecord.limit) * 10000) / 100
           const refreshLabel = refreshLabelOf(quotaRecord.refreshAt)
           usageWindows.push({
             name: windowName,
@@ -335,8 +414,19 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
               : `剩余 ${quotaRecord.available} 次`,
           })
         }
-        if (!profile.accountId) return { error: "读不到 ShadowBot 账号资料", signIn: "kept", windows: usageWindows }
-        return {
+        const quotaAuthFailed = [copilotResult, magicResult].some((result) => !result.ok && result.reason === "auth")
+        if (!profileResult.ok && profileResult.reason === "auth") {
+          return { error: "ShadowBot 登录态已失效，请重新登录", signIn: "expired", windows: usageWindows }
+        }
+        if (!profileResult.ok) {
+          const errorMessage =
+            profileResult.reason === "network"
+              ? "连不上 ShadowBot 云端，无法读取账号资料"
+              : "读不到 ShadowBot 账号资料"
+          return { error: errorMessage, signIn: "kept", windows: usageWindows }
+        }
+        const profile = profileResult.profile
+        const usageResult = {
           plan: profile.plan,
           user: profile.name || profile.accountId,
           expiresAt: profile.expiresAt,
@@ -345,6 +435,15 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
           signIn: "kept",
           windows: usageWindows,
         }
+        const quotaFailure = [copilotResult, magicResult].find((result) => !result.ok)
+        if (usageWindows.length === 0) {
+          usageResult.error = quotaAuthFailed
+            ? "ShadowBot 次数接口拒绝了这个 token，读不到使用次数"
+            : quotaFailure?.reason === "network"
+              ? "连不上 ShadowBot 云端，无法读取使用次数"
+              : "读不到 ShadowBot 使用次数"
+        }
+        return usageResult
       },
 
       async loader(getAuth) {
@@ -368,6 +467,9 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
             } catch {
               return jsonError(400, "请求体不是合法 JSON", CODES.invalidRequest)
             }
+            if (parsedBody === null || typeof parsedBody !== "object" || Array.isArray(parsedBody)) {
+              return jsonError(400, "请求体必须是 JSON 对象", CODES.invalidRequest)
+            }
 
             const modelId = String(parsedBody.model || DEFAULT_MODEL_ID)
             if (!MODEL_DEFS.some((modelDef) => modelDef.id === modelId)) {
@@ -384,12 +486,18 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
                 input: parsedBody.input,
                 token: tokenState.token,
                 signal: init?.signal,
+                temperature: numericFieldOf(parsedBody.temperature),
+                tools: Array.isArray(parsedBody.tools) ? parsedBody.tools : undefined,
+                toolChoice: parsedBody.tool_choice,
+                maxTokens: maxTokensOf(parsedBody),
+                reasoningEffort: reasoningEffortOf(parsedBody),
               })
               if (parsedBody.stream !== true) return Response.json(completionPayload(modelId, completion))
               return new Response(streamPayload(modelId, completion), {
                 headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache" },
               })
             } catch (error) {
+              if (error?.name === "AbortError") throw error
               return errorResponse(error)
             }
           },
@@ -401,7 +509,7 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
       id: PROVIDER,
 
       async models() {
-        return modelsForProvider()
+        return modelsForCatalog()
       },
     },
   }

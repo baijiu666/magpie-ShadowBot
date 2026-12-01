@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs"
+import { readFileSync, readdirSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 
@@ -8,11 +8,11 @@ export const SHADOWBOT_DESKTOP_ORIGIN = "http://127.0.0.1:42500"
 export const SHADOWBOT_DESKTOP_ACCOUNT_PATH = "/api/v1/account/current"
 export const LOCAL_IMPORT_HINT =
   "先启动并登录 ShadowBot 桌面端，再点「从本机导入」；也可以改用「浏览器登录」。"
-export const DESKTOP_ACCOUNT_TIMEOUT_MS = 2500
+const DESKTOP_ACCOUNT_TIMEOUT_MS = 2500
 
 const ACCOUNT_LABEL_FIELDS = ["displayName", "name", "userName", "email", "phone", "uuid"]
 const ACCOUNT_TOKEN_FIELDS = ["accessToken", "access_token", "token", "accessKey"]
-const STORED_TOKEN_PATTERN = /(?:XBOT_)?ACCESS_TOKEN[^A-Za-z0-9]{0,8}([A-Za-z0-9._~-]{8,})/giu
+const STORED_TOKEN_PATTERN = /(?:XBOT_)?(?:ACCESS[_-]?TOKEN|token)[^A-Za-z0-9]{0,8}([A-Za-z0-9._~-]{8,})/giu
 const LOG_TOKEN_PATTERN = /current token:\s*\[([^\]]+)\]/giu
 const GUID_TOKEN_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/iu
 const JWT_TOKEN_PATTERN = /^ey[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}/u
@@ -29,7 +29,7 @@ export function fieldIgnoreCase(record, fieldNames) {
   return ""
 }
 
-export function shadowBotDataRoots(environment = process.env, platformName = process.platform) {
+function shadowBotDataRoots(environment = process.env, platformName = process.platform) {
   const roots = []
   if (platformName === "win32") {
     if (environment?.LOCALAPPDATA) roots.push(join(environment.LOCALAPPDATA, "ShadowBot"))
@@ -97,42 +97,43 @@ function readDirectoryNames(directoryPath) {
   }
 }
 
-export function readLevelDbTokens(directoryPaths = []) {
+function credentialsFromFiles(directoryPaths, filePattern, tokensOf, labelOf, source) {
   const credentials = []
   for (const directoryPath of directoryPaths) {
     for (const fileName of readDirectoryNames(directoryPath)) {
-      if (!/\.(?:log|ldb)$/iu.test(fileName)) continue
+      if (!filePattern.test(fileName)) continue
       const fileBuffer = readTextSafely(join(directoryPath, fileName))
       if (!fileBuffer) continue
       const tokens = uniqueTokenList([
-        ...tokensFromLevelDbText(fileBuffer.toString("latin1")),
-        ...tokensFromLevelDbText(fileBuffer.toString("utf16le")),
+        ...tokensOf(fileBuffer.toString("latin1")),
+        ...tokensOf(fileBuffer.toString("utf16le")),
       ])
       for (const token of tokens) {
-        credentials.push({ token, label: `本机 ShadowBot 缓存（${fileName}）`, source: "leveldb" })
+        credentials.push({ token, label: labelOf(fileName), source })
       }
     }
   }
   return credentials
 }
 
+export function readLevelDbTokens(directoryPaths = []) {
+  return credentialsFromFiles(
+    directoryPaths,
+    /\.(?:log|ldb)$/iu,
+    tokensFromLevelDbText,
+    (fileName) => `本机 ShadowBot 缓存（${fileName}）`,
+    "leveldb",
+  )
+}
+
 export function readLogTokens(directoryPaths = []) {
-  const credentials = []
-  for (const directoryPath of directoryPaths) {
-    for (const fileName of readDirectoryNames(directoryPath)) {
-      if (!/\.log$/iu.test(fileName)) continue
-      const fileBuffer = readTextSafely(join(directoryPath, fileName))
-      if (!fileBuffer) continue
-      const tokens = uniqueTokenList([
-        ...tokensFromLogText(fileBuffer.toString("latin1")),
-        ...tokensFromLogText(fileBuffer.toString("utf16le")),
-      ])
-      for (const token of tokens) {
-        credentials.push({ token, label: `本机 ShadowBot 日志（${fileName}）`, source: "log" })
-      }
-    }
-  }
-  return credentials
+  return credentialsFromFiles(
+    directoryPaths,
+    /\.log$/iu,
+    tokensFromLogText,
+    (fileName) => `本机 ShadowBot 日志（${fileName}）`,
+    "log",
+  )
 }
 
 export async function fetchDesktopAccount({
@@ -179,7 +180,6 @@ export async function fetchDesktopAccount({
     loggedIn: loggedInValue === true,
     token: tidyStoredToken(fieldIgnoreCase(accountData, ACCOUNT_TOKEN_FIELDS)),
     label: fieldIgnoreCase(accountData, ACCOUNT_LABEL_FIELDS),
-    data: accountData,
   }
 }
 
@@ -225,5 +225,5 @@ export async function importLocalCredentials({
   if (desktopAccount?.ok && !desktopAccount.loggedIn) {
     notes.push("ShadowBot 桌面端当前没有登录，token 来自本机缓存或日志。")
   }
-  return { ok: true, credentials, desktop: desktopAccount, notes }
+  return { ok: true, credentials, notes }
 }

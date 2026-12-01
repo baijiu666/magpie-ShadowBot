@@ -1,12 +1,21 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { MODEL_DEFS, PROVIDER, PROVIDER_NAME, modelsForConfig, modelsForProvider } from "../src/models.mjs"
+import {
+  MODEL_DEFS,
+  PROVIDER,
+  PROVIDER_NAME,
+  mergeModelRecord,
+  modelsForCatalog,
+} from "../src/models.mjs"
 import { SHADOWBOT_BASE_URL } from "../src/transport.mjs"
 
 const EXPECTED_MODEL_IDS = ["deepseek-v4.1-flash", "glm-5.3-flash", "gpt-6-luna", "gpt-6.1-sol", "deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1017-magic"]
+const RELAY_MODEL_IDS = ["deepseek-v4.1-flash", "glm-5.3-flash", "gpt-6-luna", "gpt-6.1-sol"]
+const NATIVE_MODEL_IDS = ["deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1017-magic"]
+const MODALITY_KEYS = ["text", "image", "audio", "video", "pdf"]
 
-test("模型表就是 ShadowBot 云端内置的四个模型", () => {
+test("模型表就是 ShadowBot 云端的六个模型", () => {
   assert.deepEqual(
     MODEL_DEFS.map((modelDef) => modelDef.id),
     EXPECTED_MODEL_IDS,
@@ -16,32 +25,58 @@ test("模型表就是 ShadowBot 云端内置的四个模型", () => {
   assert.equal(SHADOWBOT_BASE_URL, "https://api.winrobot360.com")
 })
 
-test("模型条目指向云端基址，规格来自模型目录", () => {
-  const catalog = modelsForConfig()
+test("模型条目同时满足 config 与 provider 两种能力拼写", () => {
+  const catalog = modelsForCatalog()
   assert.equal(Object.keys(catalog).length, EXPECTED_MODEL_IDS.length)
   for (const modelId of EXPECTED_MODEL_IDS) {
     const modelRecord = catalog[modelId]
+    const modelDef = MODEL_DEFS.find((candidateModel) => candidateModel.id === modelId)
     assert.equal(modelRecord.id, modelId)
     assert.equal(modelRecord.api.id, modelId)
     assert.equal(modelRecord.api.url, SHADOWBOT_BASE_URL)
     assert.equal(modelRecord.api.npm, "@ai-sdk/openai-compatible")
     assert.equal(modelRecord.status, "active")
-    assert.notDeepEqual(modelRecord.variants, {})
-    assert.notDeepEqual(modelRecord.limit, { context: 0, output: 0 })
+    assert.equal(modelRecord.tool_call, modelDef.toolcall)
+    assert.equal(modelRecord.toolcall, modelDef.toolcall)
+    assert.equal(modelRecord.temperature, modelDef.temperature)
+    assert.equal(modelRecord.reasoning, modelDef.reasoning.length > 0)
+    assert.equal(modelRecord.capabilities.toolcall, modelDef.toolcall)
+    assert.equal(modelRecord.capabilities.temperature, modelDef.temperature)
+    assert.equal(modelRecord.capabilities.reasoning, modelDef.reasoning.length > 0)
+    assert.equal(modelRecord.capabilities.interleaved, false)
+    for (const modalityKey of MODALITY_KEYS) {
+      assert.equal(typeof modelRecord.capabilities.input[modalityKey], "boolean")
+      assert.equal(typeof modelRecord.capabilities.output[modalityKey], "boolean")
+    }
+    assert.equal(modelRecord.capabilities.output.text, true)
+    for (const disabledOutput of ["image", "audio", "video", "pdf"]) {
+      assert.equal(modelRecord.capabilities.output[disabledOutput], false)
+    }
   }
 })
 
-test("模型能力与上限按目录写，不把未知能力写成 true", () => {
-  const catalog = modelsForConfig()
-  assert.deepEqual(catalog["deepseek-v4.1-flash"].limit, { context: 1_000_000, output: 384_000 })
-  assert.deepEqual(catalog["glm-5.3-flash"].limit, { context: 1_000_000, output: 131_072 })
-  assert.deepEqual(catalog["gpt-6-luna"].limit, { context: 1_050_000, output: 128_000 })
-  assert.deepEqual(catalog["gpt-6.1-sol"].limit, { context: 1_050_000, output: 128_000 })
-  assert.equal(catalog["deepseek-v4.1-flash"].capabilities.toolcall, true)
-  assert.equal(catalog["deepseek-v4.1-flash"].capabilities.attachment, true)
-  assert.equal(catalog["glm-5.3-flash"].capabilities.input.video, true)
-  assert.equal(catalog["gpt-6-luna"].capabilities.input.pdf, true)
-  assert.equal(catalog["gpt-6.1-sol"].capabilities.temperature, false)
+test("四个中转模型声明 tools 与 temperature，两个 native 模型如实降级", () => {
+  const catalog = modelsForCatalog()
+  for (const modelId of RELAY_MODEL_IDS) {
+    const modelRecord = catalog[modelId]
+    assert.equal(modelRecord.toolcall, true)
+    assert.equal(modelRecord.tool_call, true)
+    assert.equal(modelRecord.temperature, true)
+    assert.notDeepEqual(modelRecord.variants, {})
+  }
+  for (const modelId of NATIVE_MODEL_IDS) {
+    const modelRecord = catalog[modelId]
+    assert.equal(modelRecord.toolcall, false)
+    assert.equal(modelRecord.tool_call, false)
+    assert.equal(modelRecord.temperature, false)
+    assert.equal(modelRecord.reasoning, false)
+    assert.equal(Object.hasOwn(modelRecord, "variants"), false)
+  }
+})
+
+test("gpt-6-luna 的 none 推理档有对应 variant", () => {
+  const catalog = modelsForCatalog()
+  assert.deepEqual(catalog["gpt-6-luna"].variants.none, { reasoningEffort: "none" })
   assert.deepEqual(catalog["deepseek-v4.1-flash"].variants, {
     low: { reasoningEffort: "low" },
     high: { reasoningEffort: "high" },
@@ -49,10 +84,29 @@ test("模型能力与上限按目录写，不把未知能力写成 true", () => 
   })
 })
 
-test("modelsForProvider 与 modelsForConfig 返回独立目录", () => {
-  const configCatalog = modelsForConfig()
-  const providerCatalog = modelsForProvider()
-  assert.notEqual(configCatalog, providerCatalog)
-  configCatalog["deepseek-v4.1-flash"].name = "changed"
-  assert.equal(providerCatalog["deepseek-v4.1-flash"].name, "DeepSeek V4.1 Flash")
+test("图片能力按上游实测结果声明", () => {
+  const catalog = modelsForCatalog()
+  assert.equal(catalog["deepseek-v4.1-flash"].capabilities.input.image, true)
+  assert.equal(catalog["glm-5.3-flash"].capabilities.input.image, true)
+  assert.equal(catalog["gpt-6-luna"].capabilities.input.image, false)
+  assert.equal(catalog["gpt-6.1-sol"].capabilities.input.image, false)
+  assert.equal(catalog["gpt-6-luna"].capabilities.input.pdf, false)
+})
+
+test("modelsForCatalog 每次返回独立目录", () => {
+  const firstCatalog = modelsForCatalog()
+  const secondCatalog = modelsForCatalog()
+  assert.notEqual(firstCatalog, secondCatalog)
+  firstCatalog["deepseek-v4.1-flash"].name = "changed"
+  assert.equal(secondCatalog["deepseek-v4.1-flash"].name, "DeepSeek V4.1 Flash")
+})
+
+test("mergeModelRecord 保留用户字段并补齐缺失字段", () => {
+  const defaultModel = modelsForCatalog()["deepseek-v4.1-flash"]
+  const mergedModel = mergeModelRecord(defaultModel, { name: "我的模型", limit: { context: 4096 } }, "deepseek-v4.1-flash")
+  assert.equal(mergedModel.name, "我的模型")
+  assert.equal(mergedModel.limit.context, 4096)
+  assert.equal(mergedModel.limit.output, 384_000)
+  assert.equal(mergedModel.tool_call, true)
+  assert.equal(mergedModel.capabilities.input.image, true)
 })

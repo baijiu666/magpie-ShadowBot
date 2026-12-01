@@ -3,6 +3,7 @@ export const CODES = Object.freeze({
   invalidRequest: "invalid_request",
   modelNotFound: "model_not_found",
   upstreamUnavailable: "upstream_unavailable",
+  upstreamTimeout: "upstream_timeout",
   upstreamError: "upstream_error",
   notImplemented: "not_implemented",
 })
@@ -12,11 +13,12 @@ const ERROR_TYPES = Object.freeze({
   invalid_request: "invalid_request_error",
   model_not_found: "model_not_found",
   upstream_unavailable: "upstream_error",
+  upstream_timeout: "upstream_error",
   upstream_error: "upstream_error",
   not_implemented: "not_implemented",
 })
 
-export function jsonError(status, message, code, type) {
+export function jsonError(status, message, code, type, extraHeaders = {}) {
   const errorPayload = {
     error: {
       message: String(message || ""),
@@ -27,7 +29,7 @@ export function jsonError(status, message, code, type) {
   }
   return new Response(JSON.stringify(errorPayload), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8" },
+    headers: { "content-type": "application/json; charset=utf-8", ...extraHeaders },
   })
 }
 

@@ -18,6 +18,8 @@ import {
   tokensFromLogText,
 } from "../src/local-import.mjs"
 
+import { jsonResponse } from "./support.mjs"
+
 const DESKTOP_TOKEN = "11111111-2222-3333-4444-555555555555"
 const CACHED_TOKEN = "66666666-7777-8888-9999-aaaaaaaaaaaa"
 const LOGGED_TOKEN = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
@@ -31,13 +33,6 @@ function createTempDirectory(prefix) {
   return mkdtempSync(join(tmpdir(), prefix))
 }
 
-function jsonResponse(payload, status = 200) {
-  return new Response(JSON.stringify(payload), {
-    status,
-    headers: { "content-type": "application/json" },
-  })
-}
-
 test("fieldIgnoreCase 不区分大小写地取字段", () => {
   assert.equal(fieldIgnoreCase({ AccessToken: "fake-token" }, ["accessToken"]), "fake-token")
   assert.equal(fieldIgnoreCase({ displayname: "小写显示名" }, ["DisplayName"]), "小写显示名")
@@ -45,14 +40,22 @@ test("fieldIgnoreCase 不区分大小写地取字段", () => {
   assert.equal(fieldIgnoreCase(null, ["name"]), "")
 })
 
-test("tokensFromLevelDbText 解析 ACCESS_TOKEN 与 XBOT_ACCESS_TOKEN 记录", () => {
+test("tokensFromLevelDbText 解析五种 localStorage 键名", () => {
   const text = [
     storedRecord("XBOT_ACCESS_TOKEN", DESKTOP_TOKEN),
     storedRecord("ACCESS_TOKEN", CACHED_TOKEN),
-    storedRecord("ACCESS_TOKEN", DESKTOP_TOKEN),
+    storedRecord("access_token", OTHER_TOKEN),
+    storedRecord("accessToken", "abcdefgh-1111-2222-3333-444444444444"),
+    storedRecord("token", "abcdefgh-5555-6666-7777-888888888888"),
     "https://www.yingdao.com/not-a-token",
   ].join("")
-  assert.deepEqual(tokensFromLevelDbText(text), [DESKTOP_TOKEN, CACHED_TOKEN])
+  assert.deepEqual(tokensFromLevelDbText(text), [
+    DESKTOP_TOKEN,
+    CACHED_TOKEN,
+    OTHER_TOKEN,
+    "abcdefgh-1111-2222-3333-444444444444",
+    "abcdefgh-5555-6666-7777-888888888888",
+  ])
 })
 
 test("tokensFromLevelDbText 忽略 URL 与过短的值", () => {
@@ -69,14 +72,14 @@ test("tokensFromLogText 解析 current token 行", () => {
   assert.deepEqual(tokensFromLogText(text), [LOGGED_TOKEN])
 })
 
-test("readLevelDbTokens 兼容 UTF-16 存储与重复键", (testContext) => {
+test("readLevelDbTokens 兼容 UTF-16 存储、camelCase 键与重复键", (testContext) => {
   const levelDbDirectory = createTempDirectory("shadowbot-leveldb-")
   testContext.after(() => rmSync(levelDbDirectory, { recursive: true, force: true }))
   writeFileSync(
     join(levelDbDirectory, "000003.log"),
     Buffer.from(`${storedRecord("ACCESS_TOKEN", CACHED_TOKEN)}${storedRecord("ACCESS_TOKEN", CACHED_TOKEN)}`, "utf16le"),
   )
-  writeFileSync(join(levelDbDirectory, "000005.ldb"), Buffer.from(storedRecord("XBOT_ACCESS_TOKEN", OTHER_TOKEN), "latin1"))
+  writeFileSync(join(levelDbDirectory, "000005.ldb"), Buffer.from(storedRecord("accessToken", OTHER_TOKEN), "latin1"))
   writeFileSync(join(levelDbDirectory, "MANIFEST-000001"), "ACCESS_TOKEN%\u0001ignored-token-value")
 
   const credentials = readLevelDbTokens([levelDbDirectory])
@@ -99,7 +102,7 @@ test("readLogTokens 从日志目录读出 token 并标注来源文件", (testCon
   assert.match(credentials[0].label, /20261201\.log/u)
 })
 
-test("fetchDesktopAccount 读取 Data.loggedIn 与 AccessToken，兼容全小写字段", async () => {
+test("fetchDesktopAccount 读取 Data.loggedIn 与 AccessToken，兼容全小写字段，不返回原始 payload", async () => {
   const requests = []
   const upperCaseAccount = await fetchDesktopAccount({
     fetchImpl: async (requestUrl) => {
@@ -111,6 +114,7 @@ test("fetchDesktopAccount 读取 Data.loggedIn 与 AccessToken，兼容全小写
   assert.equal(upperCaseAccount.loggedIn, true)
   assert.equal(upperCaseAccount.token, DESKTOP_TOKEN)
   assert.equal(upperCaseAccount.label, "测试账号")
+  assert.equal(Object.hasOwn(upperCaseAccount, "data"), false)
   assert.equal(requests[0], `${SHADOWBOT_DESKTOP_ORIGIN}${SHADOWBOT_DESKTOP_ACCOUNT_PATH}`)
 
   const lowerCaseAccount = await fetchDesktopAccount({
@@ -153,6 +157,7 @@ test("importLocalCredentials 桌面端已登录时优先返回当前账号", asy
   assert.equal(result.ok, true)
   assert.deepEqual(result.credentials, [{ token: DESKTOP_TOKEN, label: "测试账号", source: "desktop" }])
   assert.deepEqual(result.notes, [])
+  assert.equal(Object.hasOwn(result, "desktop"), false)
 })
 
 test("importLocalCredentials 桌面端未登录时回落到本机缓存与日志，多账号全部返回", (testContext) => {

@@ -1,5 +1,6 @@
 node_modules/
 .agents/
-.worktrees/
 *.log
+.env*
+*.tgz
 .DS_Store

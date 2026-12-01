@@ -6,7 +6,6 @@ import {
   isTokenShaped,
   normalizeShadowBotToken,
   resolveShadowBotToken,
-  tokensFromText,
 } from "../src/credential.mjs"
 
 test("normalizeShadowBotToken 去掉 Bearer 前缀、引号与空白", () => {
@@ -44,34 +43,5 @@ test("没有任何凭据时返回结构化 sign_in_required 并点名两个登�
   assert.match(missing.error.message, /浏览器登录/u)
   assert.match(missing.error.message, /从本机导入/u)
   assert.match(missing.error.message, new RegExp(SHADOWBOT_TOKEN_ENV, "u"))
-})
-
-test("tokensFromText 解析多行文本，去重并兼容 token= 前缀", () => {
-  const tokens = tokensFromText(
-    [
-      "fake-token-0001",
-      "Bearer fake-token-0002",
-      "token=fake-token-0003",
-      "ACCESS_TOKEN: fake-token-0004",
-      "  fake-token-0001  ",
-      "# 这是说明行",
-      "",
-      "short",
-      "https://example.com/not-a-token",
-    ].join("\n"),
-  )
-  assert.deepEqual(tokens, [
-    "fake-token-0001",
-    "fake-token-0002",
-    "fake-token-0003",
-    "fake-token-0004",
-  ])
-})
-
-test("tokensFromText 接受字符串数组并跳过空值", () => {
-  assert.deepEqual(tokensFromText(["fake-token-0005", "", "  ", "fake-token-0006"]), [
-    "fake-token-0005",
-    "fake-token-0006",
-  ])
-  assert.deepEqual(tokensFromText(undefined), [])
+  assert.equal(missing.error.message.includes("粘贴"), false)
 })
