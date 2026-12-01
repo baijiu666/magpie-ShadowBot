@@ -2,6 +2,7 @@ import { SHADOWBOT_BASE_URL, createTransport } from "./transport.mjs"
 
 export const SHADOWBOT_ACCOUNT_INFO_PATH = "/api/v1/user/info/rich"
 export const SHADOWBOT_WALLET_PAGE_PATH = "/api/v1/trade/wallet/page"
+export const SHADOWBOT_CHAT_QUOTA_PATH = "/api/v1/ai/chat/config/query"
 
 const PLAN_DISPLAY_NAMES = new Map([["Startup Edition", "创业版"]])
 const WALLET_PAGE_REQUEST = { page: 1, size: 50 }
@@ -79,6 +80,36 @@ function walletDisplayName(walletRecord) {
   if (product === "rpa") return "RPA积分"
   const walletName = String(walletRecord?.walletName ?? "").trim()
   return walletName || product || "积分"
+}
+
+export async function fetchChatQuota(token, { fetchImpl = fetch, signal, roleCode = "copilot" } = {}) {
+  const accessToken = String(token ?? "").trim()
+  if (!accessToken) return null
+
+  let quotaResponse
+  try {
+    quotaResponse = await createTransport({ baseURL: SHADOWBOT_BASE_URL, fetchImpl }).request(SHADOWBOT_CHAT_QUOTA_PATH, {
+      method: "POST",
+      token: accessToken,
+      body: { roleCode },
+      signal,
+    })
+  } catch {
+    return null
+  }
+  if (!quotaResponse.ok) return null
+
+  const quotaData = quotaResponse.data?.data
+  if (!quotaData || typeof quotaData !== "object") return null
+  const used = Number(quotaData.usedChatTimes)
+  const limit = Number(quotaData.chatLimitTimes)
+  if (!Number.isFinite(used) || !Number.isFinite(limit) || limit <= 0) return null
+  return {
+    used,
+    limit,
+    available: Math.max(0, limit - used),
+    refreshAt: textFieldOf(quotaData, "weeklyQuotaRefreshTime"),
+  }
 }
 
 export async function fetchWalletPoints(token, { fetchImpl = fetch, signal } = {}) {

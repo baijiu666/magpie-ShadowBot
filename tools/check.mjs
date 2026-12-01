@@ -46,7 +46,7 @@ const { SHADOWBOT_CONSOLE_LOGIN_URL, SHADOWBOT_TOKEN_STORAGE_KEYS } = await impo
   pathToFileURL(repositoryPath("src/browser-login.mjs")).href
 )
 const { LOCAL_IMPORT_HINT } = await import(pathToFileURL(repositoryPath("src/local-import.mjs")).href)
-const { SHADOWBOT_ACCOUNT_INFO_PATH, SHADOWBOT_WALLET_PAGE_PATH } = await import(
+const { SHADOWBOT_ACCOUNT_INFO_PATH, SHADOWBOT_CHAT_QUOTA_PATH, SHADOWBOT_WALLET_PAGE_PATH } = await import(
   pathToFileURL(repositoryPath("src/account-info.mjs")).href
 )
 const { SHADOWBOT_BASE_URL, SHADOWBOT_CHAT_COMPLETIONS_PATH, SHADOWBOT_CHAT_RESPONSES_PATH, SHADOWBOT_NATIVE_CHAT_PATH, SHADOWBOT_ROLE_CODE, chatPathForModel } = await import(
@@ -74,7 +74,7 @@ const CHECK_WALLET_PAYLOAD = {
   ],
 }
 
-function createCheckFetch(accountInfoCalls = [], walletCalls = []) {
+function createCheckFetch(accountInfoCalls = [], walletCalls = [], quotaCalls = []) {
   return async (requestUrl, requestInit) => {
     if (String(requestUrl).endsWith(SHADOWBOT_ACCOUNT_INFO_PATH)) {
       accountInfoCalls.push({ requestUrl, requestInit })
@@ -83,6 +83,14 @@ function createCheckFetch(accountInfoCalls = [], walletCalls = []) {
     if (String(requestUrl).endsWith(SHADOWBOT_WALLET_PAGE_PATH)) {
       walletCalls.push({ requestUrl, requestInit })
       return Response.json(CHECK_WALLET_PAYLOAD)
+    }
+    if (String(requestUrl).endsWith(SHADOWBOT_CHAT_QUOTA_PATH)) {
+      quotaCalls.push({ requestUrl, requestInit })
+      return Response.json({
+        code: 200,
+        success: true,
+        data: { usedChatTimes: "20", chatLimitTimes: "300", weeklyQuotaRefreshTime: "2026-12-31 17:55:01" },
+      })
     }
     return Response.json(CHECK_COMPLETION_PAYLOAD)
   }
@@ -301,7 +309,8 @@ if (pluginHooks) {
   if (pluginFactory) {
     const accountInfoCalls = []
     const walletCalls = []
-    const usageProbe = await pluginFactory({}, { fetchImpl: createCheckFetch(accountInfoCalls, walletCalls) })
+    const quotaCalls = []
+    const usageProbe = await pluginFactory({}, { fetchImpl: createCheckFetch(accountInfoCalls, walletCalls, quotaCalls) })
     const usageProblems = []
     if (typeof usageProbe.auth.usage !== "function") usageProblems.push("auth 缺 usage")
     const usageResult = await usageProbe.auth.usage(async () => ({ access: "check-usage-token" }))
@@ -317,6 +326,16 @@ if (pluginHooks) {
     } else {
       const walletBody = JSON.parse(walletCalls[0].requestInit.body)
       if (walletBody.page !== 1 || walletBody.size !== 50) usageProblems.push("积分接口请求体必须是 {page:1,size:50}")
+    }
+    if (quotaCalls.length !== 1 || !String(quotaCalls[0].requestUrl).endsWith(SHADOWBOT_CHAT_QUOTA_PATH)) {
+      usageProblems.push("usage 必须调用次数接口 /api/v1/ai/chat/config/query")
+    } else {
+      const quotaBody = JSON.parse(quotaCalls[0].requestInit.body)
+      if (quotaBody.roleCode !== "copilot") usageProblems.push("次数接口请求体必须是 {roleCode:'copilot'}")
+    }
+    const chatWindow = usageResult.windows?.find((windowEntry) => windowEntry.name === "AI对话次数")
+    if (!chatWindow || chatWindow.amount !== 20 || chatWindow.limit !== 300 || chatWindow.display !== "剩余 280 次 · 12-31 17:55 刷新") {
+      usageProblems.push("usage.windows 必须有正确的 AI 对话次数窗口")
     }
     const rpaWindow = usageResult.windows?.find((windowEntry) => windowEntry.name === "RPA积分")
     if (!rpaWindow || rpaWindow.amount !== 100 || rpaWindow.limit !== 100) {
@@ -343,7 +362,7 @@ if (pluginHooks) {
       else process.env[SHADOWBOT_TOKEN_ENV] = savedToken
     }
     if (usageProblems.length) usageProblems.forEach(checkFailed)
-    else checkPassed("auth.usage 从账号资料与积分接口返回账号名、套餐与两个积分池")
+    else checkPassed("auth.usage 从账号资料、积分与次数接口返回账号名、套餐、积分与 AI 对话次数")
   }
 
   {

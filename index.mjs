@@ -1,9 +1,6 @@
 import crypto from "node:crypto"
-import fileSystem from "node:fs"
-import operatingSystem from "node:os"
-import path from "node:path"
 
-import { fetchAccountProfile, fetchWalletPoints } from "./src/account-info.mjs"
+import { fetchAccountProfile, fetchChatQuota, fetchWalletPoints } from "./src/account-info.mjs"
 import {
   SHADOWBOT_CONSOLE_LOGIN_URL,
   browserLogin,
@@ -121,77 +118,6 @@ async function tokenFromAuth(getAuth) {
   return resolveShadowBotToken(auth)
 }
 
-const CHAT_QUOTA_TTL_MS = 12 * 60 * 60 * 1000
-const CHAT_QUOTA_CACHE_LIMIT = 64
-const CHAT_QUOTA_CACHE_FILE_ENV = "MAGPIE_SHADOWBOT_QUOTA_CACHE"
-let chatQuotaCache = null
-
-function chatQuotaCacheFile() {
-  return process.env[CHAT_QUOTA_CACHE_FILE_ENV] || path.join(operatingSystem.homedir(), ".cache", "magpie", "shadowbot-chat-quota.json")
-}
-
-function chatQuotaKeyOf(token) {
-  return crypto.createHash("sha256").update(String(token || "")).digest("hex")
-}
-
-function accountChatQuotaKeyOf(accountId) {
-  const normalizedAccountId = String(accountId || "").trim()
-  return normalizedAccountId ? `account:${normalizedAccountId}` : ""
-}
-
-function loadChatQuotaCache() {
-  if (chatQuotaCache) return chatQuotaCache
-  chatQuotaCache = new Map()
-  try {
-    const payload = JSON.parse(fileSystem.readFileSync(chatQuotaCacheFile(), "utf8"))
-    for (const [cacheKey, cacheValue] of Object.entries(payload?.entries || {})) {
-      if (cacheValue && Number.isFinite(cacheValue.recordedAt)) chatQuotaCache.set(cacheKey, cacheValue)
-    }
-  } catch {}
-  return chatQuotaCache
-}
-
-function persistChatQuotaCache() {
-  try {
-    const filePath = chatQuotaCacheFile()
-    fileSystem.mkdirSync(path.dirname(filePath), { recursive: true })
-    const temporaryPath = `${filePath}.${process.pid}.tmp`
-    fileSystem.writeFileSync(temporaryPath, JSON.stringify({ entries: Object.fromEntries(loadChatQuotaCache()) }))
-    fileSystem.renameSync(temporaryPath, filePath)
-  } catch {}
-}
-
-function recordChatQuota(token, completion, accountId = "") {
-  const quota = completion?.quota
-  if (!quota || quota.limit <= 0) return
-  const cache = loadChatQuotaCache()
-  const cacheKeys = [chatQuotaKeyOf(token), accountChatQuotaKeyOf(accountId)].filter(Boolean)
-  for (const cacheKey of cacheKeys) {
-    cache.delete(cacheKey)
-    cache.set(cacheKey, { ...quota, recordedAt: Date.now() })
-  }
-  while (cache.size > CHAT_QUOTA_CACHE_LIMIT) {
-    cache.delete(cache.keys().next().value)
-  }
-  persistChatQuotaCache()
-}
-
-function cachedChatQuota(token, accountId = "") {
-  const cache = loadChatQuotaCache()
-  const cacheKeys = [accountChatQuotaKeyOf(accountId), chatQuotaKeyOf(token)].filter(Boolean)
-  for (const cacheKey of cacheKeys) {
-    const cached = cache.get(cacheKey)
-    if (!cached) continue
-    if (Date.now() - cached.recordedAt > CHAT_QUOTA_TTL_MS) {
-      cache.delete(cacheKey)
-      persistChatQuotaCache()
-      continue
-    }
-    return cached
-  }
-  return null
-}
-
 function refreshLabelOf(refreshAt) {
   const match = /^\d{4}-(\d{2}-\d{2})[ T](\d{2}:\d{2})/u.exec(String(refreshAt || ""))
   return match ? `${match[1]} ${match[2]}` : ""
@@ -204,13 +130,11 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
   const browserLoginOptions = options.browserLoginOptions || {}
   const localImportOptions = options.localImportOptions || {}
   const consoleLoginUrl = browserLoginOptions.url || SHADOWBOT_CONSOLE_LOGIN_URL
-  const probeChatQuota = options.chatQuotaProbe !== false
 
   async function verifyCloudToken(token, signal) {
     const verificationTransport = createTransport({ baseURL: SHADOWBOT_BASE_URL, fetchImpl })
     try {
       const completion = await verificationTransport.chat({ model: DEFAULT_MODEL_ID, input: BROWSER_VERIFICATION_INPUT, token, signal })
-      recordChatQuota(token, completion)
       return { ok: true }
     } catch (error) {
       if (error instanceof ShadowBotCloudError && error.status === 401) {
@@ -386,23 +310,11 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
         const tokenState = await tokenFromAuth(getAuth)
         if (!tokenState.ok) return { error: tokenState.error.message, signIn: "kept", windows: [] }
         const usageSignal = usageOptions?.signal
-        const [profile, walletPoints] = await Promise.all([
+        const [profile, walletPoints, chatQuota] = await Promise.all([
           accountProfileOf(tokenState.token, usageSignal),
           fetchWalletPoints(tokenState.token, { fetchImpl, signal: usageSignal }),
+          fetchChatQuota(tokenState.token, { fetchImpl, signal: usageSignal }),
         ])
-        let chatQuota = cachedChatQuota(tokenState.token, probeChatQuota ? profile.accountId : "")
-        if (!chatQuota && probeChatQuota) {
-          try {
-            const completion = await createTransport({ baseURL: SHADOWBOT_BASE_URL, fetchImpl }).chat({
-              model: DEFAULT_MODEL_ID,
-              input: BROWSER_VERIFICATION_INPUT,
-              token: tokenState.token,
-              signal: usageSignal,
-            })
-            recordChatQuota(tokenState.token, completion, profile.accountId)
-            chatQuota = cachedChatQuota(tokenState.token, profile.accountId)
-          } catch {}
-        }
         const usageWindows = Array.isArray(walletPoints)
           ? walletPoints.map((walletRecord) => ({
               name: walletRecord.name,
@@ -430,6 +342,7 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
         return {
           plan: profile.plan,
           user: profile.name || profile.accountId,
+          expiresAt: profile.expiresAt,
           until: profile.expiresAt,
           renew: "off",
           signIn: "kept",
@@ -475,7 +388,6 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
                 token: tokenState.token,
                 signal: init?.signal,
               })
-              recordChatQuota(tokenState.token, completion)
               if (parsedBody.stream !== true) return Response.json(completionPayload(modelId, completion))
               return new Response(streamPayload(modelId, completion), {
                 headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache" },

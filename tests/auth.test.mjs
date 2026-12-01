@@ -1,12 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import operatingSystem from "node:os"
-import path from "node:path"
 
 import { ShadowBotPlugin } from "../index.mjs"
-process.env.MAGPIE_SHADOWBOT_QUOTA_CACHE = path.join(operatingSystem.tmpdir(), `shadowbot-quota-${process.pid}.json`)
-
-import { SHADOWBOT_ACCOUNT_INFO_PATH, SHADOWBOT_WALLET_PAGE_PATH } from "../src/account-info.mjs"
+import { SHADOWBOT_ACCOUNT_INFO_PATH, SHADOWBOT_CHAT_QUOTA_PATH, SHADOWBOT_WALLET_PAGE_PATH } from "../src/account-info.mjs"
 import { SHADOWBOT_CONSOLE_LOGIN_URL } from "../src/browser-login.mjs"
 import { SHADOWBOT_TOKEN_ENV } from "../src/credential.mjs"
 import {
@@ -128,6 +124,13 @@ function createCloudFetch(completion = completionsPayload(), wallet = walletPayl
       return accountInfoResponse(authorization.replace(/^Bearer\s+/u, ""))
     }
     if (String(requestUrl).endsWith(SHADOWBOT_WALLET_PAGE_PATH)) return jsonResponse(wallet)
+    if (String(requestUrl).endsWith(SHADOWBOT_CHAT_QUOTA_PATH)) {
+      return jsonResponse({
+        code: 200,
+        success: true,
+        data: { usedChatTimes: "20", chatLimitTimes: "300", weeklyQuotaRefreshTime: "2026-12-31 17:55:01" },
+      })
+    }
     return jsonResponse(completion)
   }
   return { calls, fetchImpl }
@@ -383,9 +386,9 @@ test("auth.methods 不再提供 api 类型与环境变量登录", () => {
   )
 })
 
-test("usage 用同一个 token 查账号资料与积分，返回账号名、套餐与两个积分池", async () => {
+test("usage 用同一个 token 查账号资料、积分与 AI 对话次数", async () => {
   const cloudFetch = createCloudFetch()
-  const usageHooks = await ShadowBotPlugin({}, { fetchImpl: cloudFetch.fetchImpl, chatQuotaProbe: false })
+  const usageHooks = await ShadowBotPlugin({}, { fetchImpl: cloudFetch.fetchImpl })
   const usageResult = await usageHooks.auth.usage(async () => ({ access: "fake-usage-token-pools" }))
   assert.equal(usageResult.user, "baijiu666")
   assert.equal(usageResult.plan, "创业版")
@@ -395,12 +398,14 @@ test("usage 用同一个 token 查账号资料与积分，返回账号名、套�
   assert.deepEqual(usageResult.windows, [
     { name: "RPA积分", used: 0, amount: 100, limit: 100, unit: "积分", display: "100 积分" },
     { name: "增值服务积分", used: 0, amount: 100, limit: 100, unit: "积分", display: "100 积分" },
+    { name: "AI对话次数", used: 6.67, amount: 20, limit: 300, unit: "次", display: "剩余 280 次 · 12-31 17:55 刷新" },
   ])
 
   const requestUrls = cloudFetch.calls.map((recordedCall) => String(recordedCall.requestUrl))
-  assert.equal(requestUrls.length, 2)
+  assert.equal(requestUrls.length, 3)
   assert.ok(requestUrls.some((requestUrl) => requestUrl.endsWith(SHADOWBOT_ACCOUNT_INFO_PATH)))
   assert.ok(requestUrls.some((requestUrl) => requestUrl.endsWith(SHADOWBOT_WALLET_PAGE_PATH)))
+  assert.ok(requestUrls.some((requestUrl) => requestUrl.endsWith(SHADOWBOT_CHAT_QUOTA_PATH)))
   for (const recordedCall of cloudFetch.calls) {
     assert.equal(recordedCall.requestInit.headers.get("authorization"), "Bearer fake-usage-token-pools")
   }
@@ -408,43 +413,10 @@ test("usage 用同一个 token 查账号资料与积分，返回账号名、套�
     String(recordedCall.requestUrl).endsWith(SHADOWBOT_WALLET_PAGE_PATH),
   )
   assert.deepEqual(JSON.parse(walletCall.requestInit.body), { page: 1, size: 50 })
-})
-
-
-test("usage 没有缓存时用一次最小请求获取 AI 对话次数", async () => {
-  const cloudFetch = createCloudFetch()
-  const usageHooks = await ShadowBotPlugin({}, { fetchImpl: cloudFetch.fetchImpl })
-  const usageResult = await usageHooks.auth.usage(async () => ({ access: "fake-usage-token-probe" }))
-  const chatWindow = usageResult.windows.find((windowEntry) => windowEntry.name === "AI对话次数")
-  assert.deepEqual(chatWindow, {
-    name: "AI对话次数",
-    used: 6.67,
-    amount: 20,
-    limit: 300,
-    unit: "次",
-    display: "剩余 280 次 · 12-31 17:55 刷新",
-  })
-  assert.ok(cloudFetch.calls.some((recordedCall) => String(recordedCall.requestUrl).endsWith(SHADOWBOT_CHAT_COMPLETIONS_PATH)))
-})
-
-test("usage 在一次对话后显示 AI 对话次数", async () => {
-  const cloudFetch = createCloudFetch()
-  const usageHooks = await ShadowBotPlugin({}, { fetchImpl: cloudFetch.fetchImpl })
-  const loader = await usageHooks.auth.loader(async () => ({ access: "fake-quota-token" }))
-  await loader.fetch("https://placeholder.invalid/v1/chat/completions", {
-    method: "POST",
-    body: JSON.stringify({ model: "deepseek-v4.1-flash", messages: [{ role: "user", content: "你好" }] }),
-  })
-  const usageResult = await usageHooks.auth.usage(async () => ({ access: "fake-quota-token" }))
-  const chatWindow = usageResult.windows.find((windowEntry) => windowEntry.name === "AI对话次数")
-  assert.deepEqual(chatWindow, {
-    name: "AI对话次数",
-    used: 6.67,
-    amount: 20,
-    limit: 300,
-    unit: "次",
-    display: "剩余 280 次 · 12-31 17:55 刷新",
-  })
+  const quotaCall = cloudFetch.calls.find((recordedCall) =>
+    String(recordedCall.requestUrl).endsWith(SHADOWBOT_CHAT_QUOTA_PATH),
+  )
+  assert.deepEqual(JSON.parse(quotaCall.requestInit.body), { roleCode: "copilot" })
 })
 
 test("usage 按每个钱包分别返回积分窗口，未知类型用钱包名", async () => {
@@ -452,11 +424,12 @@ test("usage 按每个钱包分别返回积分窗口，未知类型用钱包名",
     { walletName: "RPA积分池", product: "rpa", pointQuotaDOList: [{ pointQuota: 40 }, { pointQuota: 60 }] },
     { walletName: "其它积分池", product: "other", pointQuotaDOList: [{ pointQuota: 5 }] },
   ]))
-  const usageHooks = await ShadowBotPlugin({}, { fetchImpl: cloudFetch.fetchImpl, chatQuotaProbe: false })
+  const usageHooks = await ShadowBotPlugin({}, { fetchImpl: cloudFetch.fetchImpl })
   const usageResult = await usageHooks.auth.usage(async () => ({ access: "fake-usage-token-wallets" }))
   assert.deepEqual(usageResult.windows, [
     { name: "RPA积分", used: 0, amount: 100, limit: 100, unit: "积分", display: "100 积分" },
     { name: "其它积分池", used: 0, amount: 5, limit: 5, unit: "积分", display: "5 积分" },
+    { name: "AI对话次数", used: 6.67, amount: 20, limit: 300, unit: "次", display: "剩余 280 次 · 12-31 17:55 刷新" },
   ])
 })
 
@@ -466,11 +439,13 @@ test("积分接口失败时 usage 仍返回账号资料，窗口为空", async (
     if (String(requestUrl).endsWith(SHADOWBOT_WALLET_PAGE_PATH)) return jsonResponse({ error: "积分接口不可用" }, 500)
     return cloudFetch.fetchImpl(requestUrl, requestInit)
   }
-  const usageHooks = await ShadowBotPlugin({}, { fetchImpl, chatQuotaProbe: false })
+  const usageHooks = await ShadowBotPlugin({}, { fetchImpl })
   const usageResult = await usageHooks.auth.usage(async () => ({ access: "fake-usage-token-failure" }))
   assert.equal(usageResult.user, "baijiu666")
   assert.equal(usageResult.plan, "创业版")
-  assert.deepEqual(usageResult.windows, [])
+  assert.deepEqual(usageResult.windows, [
+    { name: "AI对话次数", used: 6.67, amount: 20, limit: 300, unit: "次", display: "剩余 280 次 · 12-31 17:55 刷新" },
+  ])
 })
 
 test("usage 读不到账号资料时返回 error，不让宿主崩溃", async () => {

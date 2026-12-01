@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0
+
+- 改用独立次数接口 `POST /api/v1/ai/chat/config/query`，请求体 `{roleCode:"copilot"}`，不再靠发对话获取次数。
+- `auth.usage` 直接读取 `usedChatTimes`、`chatLimitTimes`、`weeklyQuotaRefreshTime`，剩余次数由 `chatLimitTimes - usedChatTimes` 计算。
+
 ## 0.5.2
 
 - AI 对话次数缓存持久化到 `~/.cache/magpie/shadowbot-chat-quota.json`，插件重载或页面刷新后仍能显示最后一次次数。
