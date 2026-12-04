@@ -138,6 +138,46 @@ test("gpt 模型把 chat 形状的 tools 转成 responses 形状", async () => {
   assert.equal(completion.finishReason, "tool_calls")
 })
 
+test("gpt 模型把工具历史转成 responses 可接受的 messages", async () => {
+  const calls = []
+  const transport = createTransport({
+    fetchImpl: async (requestUrl, requestInit) => {
+      calls.push({ requestUrl, requestInit })
+      return jsonResponse(responsesPayload("gpt-6.1-sol"))
+    },
+  })
+  const messages = [
+    { role: "user", content: "调用 ping 工具。" },
+    {
+      role: "assistant",
+      content: null,
+      tool_calls: [{ id: "call_1", type: "function", function: { name: "ping", arguments: "{}" } }],
+    },
+    { role: "tool", tool_call_id: "call_1", content: "pong" },
+    { role: "user", content: "工具返回了什么？" },
+  ]
+
+  await transport.chat({
+    model: "gpt-6.1-sol",
+    messages,
+    token: "token-value",
+    tools: [{ type: "function", function: { name: "ping", parameters: { type: "object" } } }],
+  })
+
+  const requestBody = JSON.parse(calls[0].requestInit.body)
+  assert.equal(requestBody.messages.length, 3)
+  for (const messageRecord of requestBody.messages) {
+    assert.ok(["system", "developer", "user", "assistant"].includes(messageRecord.role))
+    assert.equal(typeof messageRecord.content, "string")
+    assert.equal(Object.hasOwn(messageRecord, "tool_calls"), false)
+    assert.equal(Object.hasOwn(messageRecord, "tool_call_id"), false)
+  }
+  assert.equal(requestBody.messages[1].role, "assistant")
+  assert.match(requestBody.messages[1].content, /ping/)
+  assert.match(requestBody.messages[2].content, /pong/)
+  assert.match(requestBody.messages[2].content, /工具返回了什么/)
+})
+
 test("native 模型发送 user、recordList、roleCode，并忽略工具参数", async () => {
   const calls = []
   const transport = createTransport({

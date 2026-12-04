@@ -257,12 +257,48 @@ function responsesToolChoiceOf(toolChoice) {
   return functionName ? { type: "function", name: String(functionName) } : undefined
 }
 
+function responsesMessagesOf(messageList) {
+  const items = []
+  for (const messageRecord of Array.isArray(messageList) ? messageList : []) {
+    const role = String(messageRecord?.role || "user")
+    const contentText = textOfContent(messageRecord?.content)
+    if (role === "assistant") {
+      const callTexts = (Array.isArray(messageRecord?.tool_calls) ? messageRecord.tool_calls : [])
+        .map((toolCall) => {
+          const toolName = String(toolCall?.function?.name || toolCall?.name || "").trim()
+          if (!toolName) return ""
+          const rawArguments = toolCall?.function?.arguments ?? toolCall?.arguments
+          const argumentsText = typeof rawArguments === "string" ? rawArguments : JSON.stringify(rawArguments ?? {})
+          return `调用工具 ${toolName}，参数 ${argumentsText || "{}"}`
+        })
+        .filter(Boolean)
+      const text = [contentText, ...callTexts].filter(Boolean).join("\n")
+      items.push({ role: "assistant", content: text || " " })
+      continue
+    }
+    if (role === "tool" || role === "function") {
+      const toolName = String(messageRecord?.name || messageRecord?.tool_call_id || "工具").trim()
+      items.push({ role: "user", content: `【工具结果 ${toolName}】\n${contentText}` })
+      continue
+    }
+    const normalizedRole = ["system", "developer", "user", "assistant"].includes(role) ? role : "user"
+    items.push({ role: normalizedRole, content: contentText || " " })
+  }
+  const merged = []
+  for (const item of items) {
+    const previous = merged[merged.length - 1]
+    if (previous && previous.role === item.role) previous.content = `${previous.content}\n\n${item.content}`
+    else merged.push(item)
+  }
+  return merged
+}
+
 function requestBodyOf({ model, messageList, nativeChat, roleCode, nativeRoleCode, temperature, tools, toolChoice, maxTokens, reasoningEffort }) {
   if (nativeChat) {
     return { user: nativeUserTextOf(messageList), recordList: [], roleCode: nativeRoleCode }
   }
   const responsesApi = chatPathForModel(model) === SHADOWBOT_CHAT_RESPONSES_PATH
-  const body = { roleCode, model, stream: false, messages: messageList }
+  const body = { roleCode, model, stream: false, messages: responsesApi ? responsesMessagesOf(messageList) : messageList }
   if (Number.isFinite(temperature)) body.temperature = temperature
   if (Number.isFinite(maxTokens) && maxTokens > 0) body.max_tokens = maxTokens
   if (reasoningEffort) body.reasoning_effort = reasoningEffort

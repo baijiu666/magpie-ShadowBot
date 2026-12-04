@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.1 — 2026-12-04
+
+- 修复 `gpt-*` 模型带工具历史的第二轮请求 503：responses 路径现在把 chat 形状的 `messages` 转成 Responses 能接受的输入。`role:"tool"` / `"function"` 变成 `role:"user"` 文本并保留工具名与结果；`assistant.tool_calls` 变成 assistant 文本并保留工具名与参数；丢掉 `tool_calls` / `tool_call_id` / `name`；每项都有字符串 `content`；相邻同 role 合并。非 `gpt-` 的 completions 路径不变。
+- 测试 109 → 110，新增工具历史转换用例。
+
 ## 0.10.0 — 2026-12-03
 
 - 登录页补出注册入口：影刀客户端登录页 `https://rpa-client.yingdao.com/login` 本身没有注册按钮，插件在页面加载后往官方留白的 `.xybot-sso-login-logon` 容器里插入「还没账号？注册」，用的是官方 `.logon` 类名，样式由页面自己给，不写死颜色与字号。
