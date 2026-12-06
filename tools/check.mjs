@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 
 import fileSystem from "node:fs"
+
+const { readFileSync } = fileSystem
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
@@ -148,6 +150,8 @@ if (pluginHooks) {
     if (providerDeclaration.name !== "影刀 ShadowBot") declarationProblems.push("provider 显示名必须是 影刀 ShadowBot")
     if (providerDeclaration.npm !== "@ai-sdk/openai-compatible") declarationProblems.push("provider npm 必须是 @ai-sdk/openai-compatible")
     if (providerDeclaration.api !== SHADOWBOT_BASE_URL) declarationProblems.push("provider.api 必须指向 ShadowBot 云端基址")
+    const website = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).magpie.providers.shadowbot.website
+    if (providerDeclaration.website !== website) declarationProblems.push(`provider.website 必须是 ${website}`)
     const modelIds = Object.keys(providerDeclaration.models || {})
     if (modelIds.length !== MODEL_DEFS.length) {
       declarationProblems.push(`静态模型表应有 ${MODEL_DEFS.length} 个模型，实际 ${modelIds.length} 个`)

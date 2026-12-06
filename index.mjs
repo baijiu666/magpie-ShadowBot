@@ -354,6 +354,7 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
   return {
     async config(providerConfig) {
       providerConfig.provider ??= {}
+      const PROVIDER_WEBSITE = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).magpie.providers.shadowbot.website
       const existingProvider =
         providerConfig.provider[PROVIDER] && typeof providerConfig.provider[PROVIDER] === "object"
           ? providerConfig.provider[PROVIDER]
@@ -364,6 +365,7 @@ export const ShadowBotPlugin = async (_ctx = {}, options = {}) => {
         npm: existingProvider.npm || PROVIDER_SDK,
         api: existingProvider.api || SHADOWBOT_BASE_URL,
         models: providerConfigModels(existingProvider.models),
+        website: existingProvider.website || PROVIDER_WEBSITE,
       }
     },
 
